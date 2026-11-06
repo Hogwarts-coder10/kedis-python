@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.3.4 — unreleased
+
+A `SYNC` now builds the follower's baseline in slices instead of one `json.dumps` call over the whole store. What a follower receives is unchanged (the same JSON in the same frame, taken under the engine lock), and every write still reaches a joining follower exactly once and in the order the master applied it.
+
+### Replication
+- The baseline is encoded a slice at a time, each about 256 KB of output and at most 8,192 elements, instead of in one call. One `json.dumps` call over a big container holds the GIL until it finishes, so the whole server, event loop included, was frozen for the length of the call; the event loop now keeps running during a `SYNC`. Commands still wait for the engine lock, so a `SYNC` still delays them for as long as the baseline takes to build.
+- The text is no longer held as one `str`, then as one `bytes`, then copied into the frame. The extra memory while a baseline builds fell from about 3 times its size to about 1.2 times (a list of 3 million elements: 285 MB to 103 MB).
+- The cyclic garbage collector is switched off while the baseline is built and back on after (only if it was on). With 500,000 stream entries the collector accounted for about 1 s of the 1.2 s it took to read the state.
+- A value is split only where it is a list, set, sorted set, stream, or the keyspace or expiry map. Any other shape, and any single element, is still encoded in one call.
+
+### Measured
+One test machine (one core, Python 3.12, short strings), median of 7 builds, old to new. Time to build the baseline: list of 3 million elements 623 ms to 524 ms; set of 1 million 358 ms to 318 ms; stream of 500,000 entries 1679 ms to 572 ms; 900 strings of 100 KB 485 ms to 287 ms. Longest event-loop gap while it ran: 355 ms to 50 ms, 231 ms to 51 ms, 378 ms to 81 ms, 300 ms to 10 ms. Extra memory while it built: 285 MB to 103 MB (list), 99 MB to 30 MB (stream), 257 MB to 86 MB (strings). Timings on this machine varied by 20% or more between identical runs, so treat small differences as noise.
+
+### Known
+- A sorted set of 1 million members was between level with and about 15% slower to build (311 ms to 343 ms over 15 builds; other runs differed): splitting its dict into slices costs about what the chunking saves. The event loop is free during the build (273 ms gap to 9 ms).
+- A `SYNC` still holds up every command while it builds; moving the encoding out from under the engine lock is a larger change and is not part of this release.
+
 ## 0.3.3 — 2026-10-28
 
 Followers now hear writes in the order the master applied them, and a cancelled write can no longer let a joining follower see it twice. Both are rare races, reproduced by tests and never seen under load. `rich` is now bounded to `<16`.

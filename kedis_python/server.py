@@ -1020,10 +1020,10 @@ class AsyncKedisSession:
                             # write is then in the snapshot or in the stream, once. The slow
                             # part, sending the snapshot, happens after, outside the barrier.
                             async with replication_barrier.snapshot():
-                                kesp_payload = await asyncio.to_thread(
-                                    global_handler.snapshot_bytes
+                                chunks = await asyncio.to_thread(
+                                    global_handler.snapshot_chunks
                                 )
-                                self.writer.write(kesp_payload)
+                                self.writer.writelines(chunks)
                                 connected_replicas.append(self.writer)
                             try:
                                 await drain_within_deadline(self.writer)

@@ -1,10 +1,10 @@
-import json
 import math
 import threading
 import time
 from typing import Any
 
 from .parser import BulkString, KESPEncoder
+from .snapshot import encode_state, paused_gc
 from .store import KedisStore
 from .stream import StreamError
 
@@ -145,13 +145,22 @@ class CommandHandler:
         finally:
             self._record_duration(tokens, start_time)
 
-    def snapshot_bytes(self) -> bytes:
-        """The baseline a new follower is sent, as one KESP frame. Built with the
-        engine lock held, so it is never half of a transaction and no worker thread
-        changes the data while it is read."""
+    def snapshot_chunks(self) -> list:
+        """The baseline a new follower is sent, as one KESP frame in pieces: the
+        header, the JSON in chunks (see snapshot.py), the closing newline. Built
+        with the engine lock held, so it is never half of a transaction and no
+        worker thread changes the data while it is read."""
         with self._engine_lock:
-            body = json.dumps(self.store.get_snapshot_state()).encode("utf-8")
-        return b"A1\n" + f"S{len(body)}\n".encode("utf-8") + body + b"\n"
+            with paused_gc():
+                state = self.store.get_snapshot_state()
+                body = encode_state(state)
+                del state  # freed before the collector is switched back on
+        size = sum(map(len, body))
+        return [b"A1\n" + f"S{size}\n".encode("utf-8"), *body, b"\n"]
+
+    def snapshot_bytes(self) -> bytes:
+        """`snapshot_chunks` as one bytes object."""
+        return b"".join(self.snapshot_chunks())
 
     def execute_batch(self, batch: list, client_socket=None):
         """Runs several commands as one unit: the engine lock is taken once, so
