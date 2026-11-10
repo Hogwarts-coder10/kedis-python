@@ -13,9 +13,11 @@ full-size copy is the list of pieces itself. One element is never split: a singl
 100 MB string is still one call.
 
 Only the shapes ``get_snapshot_state`` produces are split up: the data map, the
-expiry map, and the lists and dicts inside a typed value (list, set, sorted set,
-stream). Anything else is encoded in one call, so a new value type is still
-correct, just not chunked, until it is added here.
+expiry map, hashes, and the lists and dicts inside a typed value (list, set,
+sorted set, stream). Anything else, or a value that is not the shape its handler
+expects (a hash can have fields called "__type__" and "data"), is encoded in one
+call, so the text is always what json.dumps would write, and a new value type is
+still correct, just not chunked, until it is added here.
 """
 
 import contextlib
@@ -74,6 +76,8 @@ def _pieces(out: _Out, total: int, take) -> None:
 
 def _flat_list(out: _Out, items) -> None:
     """A list of small elements, written a slice at a time."""
+    if type(items) is not list:  # not the shape this handler is for: one plain call
+        return _whole(out, items)
     if not items:
         out.add("[]")
         return
@@ -89,6 +93,8 @@ def _flat_list(out: _Out, items) -> None:
 
 def _flat_dict(out: _Out, mapping) -> None:
     """A dict of small values, written a slice at a time."""
+    if type(mapping) is not dict:
+        return _whole(out, mapping)
     if not mapping:
         out.add("{}")
         return
@@ -119,15 +125,22 @@ def _object(out: _Out, mapping, handlers) -> None:
 
 def _groups(out: _Out, groups) -> None:
     """A stream's consumer groups: few, but each can hold a long PEL."""
+    if type(groups) is not list:
+        return _whole(out, groups)
     out.add("[")
     for index, group in enumerate(groups):
         if index:
             out.add(", ")
-        _object(out, group, {"consumers": _flat_list, "pel": _flat_list})
+        if type(group) is dict:
+            _object(out, group, {"consumers": _flat_list, "pel": _flat_list})
+        else:
+            _whole(out, group)
     out.add("]")
 
 
 def _stream(out: _Out, state) -> None:
+    if type(state) is not dict:
+        return _whole(out, state)
     _object(out, state, {"entries": _flat_list, "groups": _groups})
 
 
@@ -146,8 +159,12 @@ def _typed(out: _Out, value) -> None:
 
 
 def _data_map(out: _Out, data) -> None:
-    """The whole keyspace: typed values one by one, runs of plain values in bulk
-    (a store with very many small keys must not pay a Python call per key)."""
+    """The whole keyspace. Typed values (list, set, sorted set, stream, HyperLogLog)
+    and hashes (plain dicts) are written one by one, each cut into slices; runs of
+    plain values (strings) in bulk, so a store with very many small keys does not
+    pay a Python call per key. A hash that has a field called "__type__" is
+    written like a typed value; every handler falls back to one plain call for a
+    value that is not the shape it expects, so the text is the same either way."""
     out.add("{")
     run = {}
     run_chars = 0
@@ -164,12 +181,15 @@ def _data_map(out: _Out, data) -> None:
             wrote = True
 
     for key, value in data.items():
-        if type(value) is dict and "__type__" in value:
+        if type(value) is dict:
             flush_run()
             if wrote:
                 out.add(", ")
             out.add(json.dumps(key) + ": ")
-            _typed(out, value)
+            if "__type__" in value:
+                _typed(out, value)
+            else:
+                _flat_dict(out, value)  # a hash
             wrote = True
         else:
             run[key] = value

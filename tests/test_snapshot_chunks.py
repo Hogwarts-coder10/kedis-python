@@ -42,6 +42,8 @@ def populate(handler, n):
         run(["ZADD", "z", *[x for i in range(n) for x in (str(i + 0.5), f"m{i}")]])
         run(["PFADD", "h", *[f"e{i}" for i in range(n)]])
         for i in range(n):
+            run(["HSET", "hh", f"field{i}", f"value{i}"])
+        for i in range(n):
             run(["XADD", "st", f"{i + 1}-0", "f", f"v{i}"])
         run(["XGROUP", "CREATE", "st", "g1", "0"])
         run(["XGROUP", "CREATE", "st", "g2", "0"])
@@ -67,8 +69,9 @@ def test_pieces_equal_one_json_dumps_at_every_size_around_the_chunk_boundary(han
     populate(handler, n)
     state = handler.store.get_snapshot_state()
     if n:
-        kinds = {v["__type__"] for v in state["data"].values() if isinstance(v, dict)}
-        assert kinds == {"deque", "set", "skiplist", "stream", "hll"}
+        typed = [v for v in state["data"].values() if isinstance(v, dict) and "__type__" in v]
+        assert {v["__type__"] for v in typed} == {"deque", "set", "skiplist", "stream", "hll"}
+        assert len(state["data"]["hh"]) == n  # a hash: a plain dict, no "__type__"
         groups = state["data"]["st"]["data"]["groups"]
         assert len(groups) == 2 and len(groups[0]["pel"]) == n  # a pending list to split
         assert len(state["expires"]) == n + 1
@@ -104,6 +107,46 @@ def test_plain_keys_around_typed_values_keep_their_order(handler, monkeypatch):
     wire = b"".join(encode_state(state))
     assert wire == json.dumps(state).encode("utf-8")
     assert list(json.loads(wire)["data"]) == ["a", "b", "c", "l1", "d", "l2", "e"]
+
+
+@pytest.mark.parametrize("kind", ["set", "deque", "skiplist", "stream", "hll", "other"])
+@pytest.mark.parametrize("data", ["abc", 7, None, {"a": 1}, [1, 2], {"entries": 5, "groups": "x"}, {"groups": ["x", 1]}, []])
+def test_a_value_that_only_looks_like_a_typed_wrapper_is_written_as_json_dumps_writes_it(kind, data):
+    # A client can HSET fields called "__type__" and "data"; the encoder must not
+    # trust the shape, or one HSET would make every later SYNC fail.
+    state = {"data": {"a": "1", "h": {"__type__": kind, "data": data}, "z": "2"}, "expires": {}}
+    wire = b"".join(encode_state(state))
+    assert wire == json.dumps(state).encode("utf-8")
+    assert json.loads(wire) == state
+
+
+def test_sync_survives_a_hash_with_wrapper_looking_fields(handler):
+    run = handler.execute
+    for kind in ("set", "skiplist", "stream", "deque", "hll"):
+        run(["HSET", f"h-{kind}", "__type__", kind])
+        run(["HSET", f"h-{kind}", "data", "not a list or a dict"])
+    state = handler.store.get_snapshot_state()
+    body = frame_body(handler.snapshot_chunks())
+    assert body == json.dumps(state).encode("utf-8")
+    assert json.loads(body)["data"]["h-skiplist"] == {"__type__": "skiplist", "data": "not a list or a dict"}
+
+
+def test_a_big_hash_is_cut_into_slices(handler, monkeypatch):
+    n = 50_000
+    handler.store._data["big-hash"] = {f"field-{i:08d}": f"value-{i:08d}" for i in range(n)}
+    sizes = []
+    real_dumps = json.dumps
+
+    def spy(obj, *args, **kwargs):
+        text = real_dumps(obj, *args, **kwargs)
+        sizes.append(len(text))
+        return text
+
+    monkeypatch.setattr(json, "dumps", spy)
+    body = frame_body(handler.snapshot_chunks())
+    assert len(body) > 1_500_000  # a 50,000-field hash ...
+    assert max(sizes) < 1_000_000  # ... is never one json.dumps call
+    assert len(json.loads(body)["data"]["big-hash"]) == n
 
 
 # --- the frame ------------------------------------------------------------------------------------
