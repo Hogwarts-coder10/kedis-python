@@ -147,14 +147,19 @@ class CommandHandler:
 
     def snapshot_chunks(self) -> list:
         """The baseline a new follower is sent, as one KESP frame in pieces: the
-        header, the JSON in chunks (see snapshot.py), the closing newline. Built
-        with the engine lock held, so it is never half of a transaction and no
-        worker thread changes the data while it is read."""
-        with self._engine_lock:
-            with paused_gc():
+        header, the JSON in chunks (see snapshot.py), the closing newline.
+
+        The engine lock is held only to copy the state: the copy is taken in one
+        step, so it is never half of a transaction, and it is detached from the
+        store (see get_snapshot_state), so nothing that runs after the lock is
+        let go can change it. The slow part, encoding it, runs without the lock:
+        reads and every other command that is not held up by the SYNC barrier
+        carry on."""
+        with paused_gc():
+            with self._engine_lock:
                 state = self.store.get_snapshot_state()
-                body = encode_state(state)
-                del state  # freed before the collector is switched back on
+            body = encode_state(state)
+            del state  # freed before the collector is switched back on
         size = sum(map(len, body))
         return [b"A1\n" + f"S{size}\n".encode("utf-8"), *body, b"\n"]
 

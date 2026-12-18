@@ -124,12 +124,25 @@ class KedisStore:
     def get_snapshot_state(self) -> dict:
         """
         Packages the complex memory map into a JSON-safe dictionary envelope.
+
+        The result shares no mutable container with the store (the expiry map, a
+        hash and a sorted set's member map are copied), so it can be encoded after
+        the engine lock is released while commands go on changing the data. The
+        caller holds the lock for this call.
         """
-        serializable_data = {}
-        for k, v in self._data.items():
+        # A C-speed copy of the map; only the values that are not strings are then
+        # rewritten (replacing a value while iterating is allowed, the keys are
+        # fixed), so a keyspace of plain strings costs almost nothing per key.
+        serializable_data = dict(self._data)
+        for k, v in serializable_data.items():
+            if type(v) is str:
+                continue
             v_type = type(v).__name__
             if v_type == "SkipList":
-                serializable_data[k] = {"__type__": "skiplist", "data": v.member_map}
+                serializable_data[k] = {
+                    "__type__": "skiplist",
+                    "data": dict(v.member_map),
+                }
             elif v_type == "set":
                 serializable_data[k] = {"__type__": "set", "data": list(v)}
             elif v_type == "deque":
@@ -142,9 +155,12 @@ class KedisStore:
                     "data": base64.b64encode(v.to_bytes()).decode("ascii"),
                 }
             else:
-                serializable_data[k] = v
+                serializable_data[k] = dict(v) if type(v) is dict else v  # a hash
 
-        return {"data": serializable_data, "expires": getattr(self, "_expires", {})}
+        return {
+            "data": serializable_data,
+            "expires": dict(getattr(self, "_expires", {})),
+        }
 
     def restore_snapshot_state(self, state: dict) -> None:
         """

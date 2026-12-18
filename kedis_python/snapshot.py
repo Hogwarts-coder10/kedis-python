@@ -23,6 +23,7 @@ still correct, just not chunked, until it is added here.
 import contextlib
 import gc
 import json
+import threading
 from itertools import islice
 
 CHUNK_ITEMS = 8192  # most elements one json.dumps call covers
@@ -209,17 +210,29 @@ def encode_state(state) -> list:
     return out.parts
 
 
+_gc_lock = threading.Lock()
+_gc_depth = 0
+_gc_was_enabled = False
+
+
 @contextlib.contextmanager
 def paused_gc():
     """Switches the cyclic garbage collector off for the block, and back on after
     only if it was on. Building a snapshot allocates one small list per stream
     entry; the collector re-scanning the whole heap meanwhile took about 1 s of
-    the 1.1 s that 500,000 entries needed. The caller holds the engine lock, so
-    two blocks never overlap."""
-    was_enabled = gc.isenabled()
-    gc.disable()
+    the 1.1 s that 500,000 entries needed. Blocks may overlap (a snapshot is now
+    encoded after the engine lock is released): the collector comes back when the
+    last one ends, and only if it was on before the first one began."""
+    global _gc_depth, _gc_was_enabled
+    with _gc_lock:
+        if _gc_depth == 0:
+            _gc_was_enabled = gc.isenabled()
+            gc.disable()
+        _gc_depth += 1
     try:
         yield
     finally:
-        if was_enabled:
-            gc.enable()
+        with _gc_lock:
+            _gc_depth -= 1
+            if _gc_depth == 0 and _gc_was_enabled:
+                gc.enable()
