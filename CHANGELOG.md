@@ -2,10 +2,11 @@
 
 ## 0.3.4 — unreleased
 
-A `SYNC` now builds the follower's baseline in slices instead of one `json.dumps` call over the whole store. What a follower receives is unchanged (the same JSON in the same frame, taken under the engine lock), and every write still reaches a joining follower exactly once and in the order the master applied it. Reads no longer wait for it.
+A `SYNC` now builds the follower's baseline in slices instead of one `json.dumps` call over the whole store. What a follower receives is unchanged (the same JSON in the same frame, taken under the engine lock), and every write still reaches a joining follower exactly once and in the order the master applied it. Neither reads nor writes wait for it.
 
 ### Replication
-- The baseline is encoded a slice at a time, each about 256 KB of output and at most 8,192 elements, instead of in one call. One `json.dumps` call over a big container holds the GIL until it finishes, so the whole server, event loop included, was frozen for the length of the call; the event loop now keeps running during a `SYNC`. The engine lock is now held only to copy the state, and the copy is encoded after the lock is released, so reads are answered while a baseline is being built. Writes still wait for the whole `SYNC`, because none may fall between the snapshot and the follower being registered.
+- The baseline is encoded a slice at a time, each about 256 KB of output and at most 8,192 elements, instead of in one call. One `json.dumps` call over a big container holds the GIL until it finishes, so the whole server, event loop included, was frozen for the length of the call; the event loop now keeps running during a `SYNC`. The engine lock is now held only to copy the state, and the copy is encoded after the lock is released, so reads are answered while a baseline is being built. Writes wait only for the freeze, the writes already in flight finishing and the copy, because none may fall between the snapshot and the follower being registered: the follower is registered as joining in the same step, and every write made while its baseline is built is queued for it, in the order it was applied, and sent right after the baseline. Each reaches it exactly once.
+- New flag `--max-sync-backlog` (default 64 MiB): how many bytes of writes may be queued for one joining follower. A follower that passes it is dropped (its connection is closed) and must `SYNC` again. The master's memory can grow by that much per joining follower while a baseline is built.
 - The text is no longer held as one `str`, then as one `bytes`, then copied into the frame. The extra memory while a baseline builds fell from about 3 times its size to about 1.2 times (a list of 3 million elements: 285 MB to 103 MB).
 - The cyclic garbage collector is switched off while the baseline is built and back on after (only if it was on). With 500,000 stream entries the collector accounted for about 1 s of the 1.2 s it took to read the state.
 - A value is split where it is a list, set, sorted set, hash, stream, or the keyspace or expiry map. Any single element, and any value that is not the shape its handler expects, is encoded in one call, so the text is always exactly what `json.dumps` writes. (A hash can have fields called `__type__` and `data`, and looks like a typed value to the encoder; an earlier build of this release raised on it and a `SYNC` failed.)
@@ -19,7 +20,8 @@ Reads during a `SYNC` (a list of 3 million elements, a read every 2 ms, same mac
 
 ### Known
 - A sorted set of 1 million members was between level with and about 15% slower to build (311 ms to 343 ms over 15 builds; other runs differed): splitting its dict into slices costs about what the chunking saves. The event loop is free during the build (273 ms gap to 9 ms).
-- A `SYNC` still holds up every write while it builds. Letting writes continue (a backlog for the joining follower) is a larger change and is not part of this release.
+- A write's reply does not mean a follower that is still joining has the write; followers already live are waited for as before.
+- A huge baseline (or a huge write) is still sent as one frame. Splitting them into fragments needs a change to the wire format and is planned for 0.4.0.
 - The copy of the state exists, next to the live data, until it is encoded; peak memory is higher by that copy.
 
 ## 0.3.3 — 2026-10-28

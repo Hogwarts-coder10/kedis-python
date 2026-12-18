@@ -134,7 +134,7 @@ def test_overlapping_pauses_leave_the_collector_as_it_was():
     assert gc.isenabled()
 
 
-def test_sync_answers_reads_during_the_encoding_and_still_sends_every_write_once(srv, monkeypatch):
+def test_sync_answers_reads_and_writes_during_the_encoding_and_sends_every_write_once(srv, monkeypatch):
     encoding, release = threading.Event(), threading.Event()
     real = commands_module.encode_state
 
@@ -152,12 +152,10 @@ def test_sync_answers_reads_during_the_encoding_and_still_sends_every_write_once
         while not encoding.is_set():
             await asyncio.sleep(0.01)
         assert await asyncio.wait_for(r.call("GET", "before"), 3) == "1"  # a read does not wait
-        write = asyncio.create_task(w.call("SET", "during", "1"))
-        await asyncio.sleep(0.4)
-        assert not write.done()  # a write still waits for the SYNC barrier
+        # a write does not wait either: the SYNC barrier is held only for the copy
+        assert await asyncio.wait_for(w.call("SET", "during", "1"), 3) == "OK"
         release.set()
         snap = await read_snapshot(f)
-        await asyncio.wait_for(write, 10)
         stream = await read_stream(f)
         assert times(snap, stream, "before") == 1
         assert times(snap, stream, "during") == 1

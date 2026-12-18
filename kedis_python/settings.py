@@ -165,6 +165,7 @@ SETTINGS = [
     Setting("write-min-rate", _SERVER, "WRITE_MIN_RATE", "rate", "bytes/second added to that time for each queued byte"),
     Setting("yield-every", _SERVER, "YIELD_EVERY", "count", "commands run back to back before other clients get a turn"),
     Setting("encode-chunk", _SERVER, "ENCODE_CHUNK", "count", "reply elements encoded before other clients get a turn"),
+    Setting("max-sync-backlog", _SERVER, "MAX_SYNC_BACKLOG", "size", "bytes of writes a joining follower may have queued while its baseline is built; over it the follower is dropped and must SYNC again"),
     Setting("max-multi-commands", _SERVER, "MAX_MULTI_COMMANDS", "count", "most commands one MULTI block may queue"),
     Setting("max-multi-bytes", _SERVER, "MAX_MULTI_BYTES", "size", "most argument bytes one MULTI block may hold"),
     # what a command may be

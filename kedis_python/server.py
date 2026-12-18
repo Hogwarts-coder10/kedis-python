@@ -51,6 +51,10 @@ WRITE_MIN_RATE = 256 * 1024
 # grow the queue without bound. See docs/limits.md.
 MAX_MULTI_COMMANDS = 10_000
 MAX_MULTI_BYTES = 64 * 1024 * 1024
+# While a joining follower's baseline is being built, the writes made meanwhile are
+# queued for it (see JoiningFollower). A follower whose queue passes this many bytes
+# is dropped and has to SYNC again. See docs/limits.md.
+MAX_SYNC_BACKLOG = 64 * 1024 * 1024
 _active_clients = 0
 
 # Replication Telemetry
@@ -58,6 +62,45 @@ server_role = "master"
 server_host = None
 master_port = None
 connected_replicas = []  # 📡 Holds the writer sockets for all active Followers
+joining_followers = []  # followers whose baseline is still being built (see JoiningFollower)
+
+
+class JoiningFollower:
+    """A follower that has asked to SYNC and is waiting for its baseline.
+
+    From the moment its state is copied until the baseline is written to it, every
+    write is queued here, in the order it was applied, instead of being sent: the
+    follower can apply nothing before the baseline. The queue is bounded by
+    MAX_SYNC_BACKLOG; past it the follower is dropped (its connection is closed, and
+    it SYNCs again) rather than letting a slow build grow the master without limit.
+    The queue is touched only on the event loop, with no await, so a write is either
+    in the queue or sent live, never both and never neither."""
+
+    __slots__ = ("writer", "backlog", "size", "overflowed")
+
+    def __init__(self, writer):
+        self.writer = writer
+        self.backlog = []
+        self.size = 0
+        self.overflowed = False
+
+    def add(self, payload: bytes) -> None:
+        if self.overflowed:
+            return
+        self.size += len(payload)
+        if self.size > MAX_SYNC_BACKLOG:
+            self.overflowed = True
+            self.backlog = []  # freed now: the follower will not be sent it
+            self.size = 0
+            console.print(
+                "[yellow]⚠️ [REPLICATION] A joining follower fell too far behind while its baseline was built. Dropped; it can SYNC again.[/yellow]"
+            )
+            try:
+                self.writer.close()
+            except Exception:
+                pass
+            return
+        self.backlog.append(payload)
 
 
 class SyncBarrier:
@@ -71,7 +114,9 @@ class SyncBarrier:
     write holds the barrier from before it is applied until it is in every
     follower's buffer, and a SYNC takes the snapshot and registers the follower
     with no write in between. Writes do not wait for each other, only for a SYNC
-    that is in progress (a snapshot, not the send of it).
+    that is in its freeze: it waits for the writes in flight, copies the state and
+    registers the follower as joining (see JoiningFollower), then lets writes go
+    on. Building and sending the baseline happen after the freeze.
     """
 
     def __init__(self):
@@ -129,6 +174,11 @@ class _WriteScope:
 
 
 replication_barrier = SyncBarrier()
+
+
+def _resolve(future) -> None:
+    if not future.done():
+        future.set_result(None)
 
 
 # Taken, in a worker thread, around "apply a write, then hand it to the event loop to
@@ -291,6 +341,8 @@ def enqueue_broadcast(forwards: list, label: str):
         f"[cyan]📡 [BROADCAST] Firing {label} down the slipstream to {len(connected_replicas)} followers...[/cyan]"
     )
     payload = b"".join(_encode_command(forwarded) for forwarded in forwards)
+    for joiner in joining_followers:  # heard once the baseline is sent (see SYNC)
+        joiner.add(payload)
     dead_replicas = []
     waiting = []
     for rep_writer in connected_replicas:
@@ -1015,16 +1067,53 @@ class AsyncKedisSession:
                                 "[cyan]📦 [REPLICATION] Follower requested baseline. Dumping RAM...[/cyan]"
                             )
 
-                            # The snapshot is taken under the engine lock and the follower is
-                            # registered in the same step, with no write in between: every
-                            # write is then in the snapshot or in the stream, once. The slow
-                            # part, sending the snapshot, happens after, outside the barrier.
-                            async with replication_barrier.snapshot():
-                                chunks = await asyncio.to_thread(
-                                    global_handler.snapshot_chunks
-                                )
-                                self.writer.writelines(chunks)
-                                connected_replicas.append(self.writer)
+                            # Freeze: the state is copied under the engine lock and the
+                            # follower is registered as joining in the same step, with no
+                            # write in between, so every write is in the copy or queued for
+                            # the follower, once. Writes go on as soon as that is done; the
+                            # slow part, encoding and sending the baseline, happens after.
+                            loop = asyncio.get_running_loop()
+                            copied = loop.create_future()
+
+                            def copy_taken():  # called in the worker thread
+                                loop.call_soon_threadsafe(_resolve, copied)
+
+                            joiner = JoiningFollower(self.writer)
+                            try:
+                                async with replication_barrier.snapshot():
+                                    build = asyncio.ensure_future(
+                                        asyncio.to_thread(
+                                            global_handler.snapshot_chunks, copy_taken
+                                        )
+                                    )
+
+                                    def build_done(task):
+                                        if not task.cancelled():
+                                            task.exception()  # seen here, or on a cancelled SYNC never
+                                        _resolve(copied)
+
+                                    build.add_done_callback(build_done)
+                                    await copied
+                                    if build.done():
+                                        build.result()  # it failed before the copy was taken
+                                    joining_followers.append(joiner)
+                                chunks = await build
+                                if joiner.overflowed:
+                                    continue_session = False
+                                else:
+                                    # No await from here to the follower being live: the
+                                    # baseline, then what was queued, then the stream.
+                                    self.writer.writelines(chunks)
+                                    self.writer.writelines(joiner.backlog)
+                                    connected_replicas.append(self.writer)
+                                    continue_session = True
+                            finally:
+                                if joiner in joining_followers:
+                                    joining_followers.remove(joiner)
+                                joiner.backlog = []
+                            if not continue_session:
+                                pos += consumed
+                                continue
                             try:
                                 await drain_within_deadline(self.writer)
                             except BaseException:

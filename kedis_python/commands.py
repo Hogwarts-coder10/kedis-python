@@ -145,7 +145,7 @@ class CommandHandler:
         finally:
             self._record_duration(tokens, start_time)
 
-    def snapshot_chunks(self) -> list:
+    def snapshot_chunks(self, copied=None) -> list:
         """The baseline a new follower is sent, as one KESP frame in pieces: the
         header, the JSON in chunks (see snapshot.py), the closing newline.
 
@@ -154,10 +154,16 @@ class CommandHandler:
         store (see get_snapshot_state), so nothing that runs after the lock is
         let go can change it. The slow part, encoding it, runs without the lock:
         reads and every other command that is not held up by the SYNC barrier
-        carry on."""
+        carry on.
+
+        `copied`, if given, is called (in this thread) the moment the copy is
+        taken and the lock is released, before the encoding starts: a SYNC uses it
+        to let writes go on while the baseline is built."""
         with paused_gc():
             with self._engine_lock:
                 state = self.store.get_snapshot_state()
+            if copied is not None:
+                copied()
             body = encode_state(state)
             del state  # freed before the collector is switched back on
         size = sum(map(len, body))
