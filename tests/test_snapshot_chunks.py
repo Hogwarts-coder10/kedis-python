@@ -285,6 +285,67 @@ def test_building_the_frame_does_not_keep_the_text_twice(tmp_path):
 # --- the garbage collector ----------------------------------------------------------------------------
 
 
+def test_an_element_bigger_than_a_slice_is_still_written_whole(monkeypatch):
+    # One element can be bigger than the 256 KB a slice aims at: the encoder must take
+    # it whole and move on, not stall on a slice of nothing. A guard stops a stalled
+    # encoder after a few thousand pieces instead of letting it fill the memory.
+    big = "x" * (2 * snapshot.TARGET_CHARS)
+    state = {
+        "data": {
+            "l": {"__type__": "deque", "data": [big, "a", big, big, "b"]},
+            "h": {"f": big, "g": "1", "h": big},
+            "s": big,
+        },
+        "expires": {"l": 1.5},
+    }
+    calls = 0
+    real_add = snapshot._Out.add
+
+    def counted(self, text):
+        nonlocal calls
+        calls += 1
+        assert calls < 5_000, "the encoder is not making progress"
+        real_add(self, text)
+
+    monkeypatch.setattr(snapshot._Out, "add", counted)
+    assert b"".join(encode_state(state)) == json.dumps(state).encode("utf-8")
+
+
+def test_the_state_is_freed_before_the_collector_comes_back(handler, monkeypatch):
+    # Reading the state allocates a lot of small objects the collector would scan; the
+    # copy has to be gone when it is switched back on, or the first pass walks all of it.
+    import contextlib
+    import weakref
+
+    from kedis_python import commands as commands_module
+
+    class State(dict):  # a dict that can be weakly referenced
+        pass
+
+    populate(handler, 5)
+    refs = []
+    real_state = handler.store.get_snapshot_state
+
+    def state():
+        made = State(real_state())
+        refs.append(weakref.ref(made))
+        return made
+
+    monkeypatch.setattr(handler.store, "get_snapshot_state", state)
+    freed = []
+    real_pause = commands_module.paused_gc
+
+    @contextlib.contextmanager
+    def watched():
+        with real_pause():
+            yield
+        freed.append(refs[0]() is None)  # the collector is back on: is the copy gone?
+
+    monkeypatch.setattr(commands_module, "paused_gc", watched)
+    handler.snapshot_chunks()
+    assert freed == [True]
+
+
 def test_the_collector_is_off_while_the_state_is_read_and_back_on_after(handler, monkeypatch):
     seen = []
     real = handler.store.get_snapshot_state
