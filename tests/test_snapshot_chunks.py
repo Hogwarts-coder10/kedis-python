@@ -276,8 +276,8 @@ def test_building_the_frame_does_not_keep_the_text_twice(tmp_path):
     assert out.returncode == 0, out.stderr
     peak, size = map(int, out.stdout.split())
     assert size > 2_000_000
-    # Measured peak over frame size: 1.46x on 3.12 and 3.13, 1.65x on 3.9 to 3.11. Holding the
-    # text as one str and then one bytes peaks at 2.3x on 3.12 and 2.9x on 3.9 to 3.11; 2.0x
+    # Measured peak over frame size: 1.46x on 3.12 and 3.13, 1.65x on 3.10 and 3.11. Holding the
+    # text as one str and then one bytes peaks at 2.3x on 3.12 and 2.9x on 3.10 and 3.11; 2.0x
     # sits between the two on every version.
     assert peak < 2.0 * size
 

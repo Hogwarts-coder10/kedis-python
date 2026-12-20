@@ -4,6 +4,9 @@
 
 A `SYNC` now builds the follower's baseline in slices instead of one `json.dumps` call over the whole store. What a follower receives is unchanged (the same JSON in the same frame, taken under the engine lock), and every write still reaches a joining follower exactly once and in the order the master applied it. Neither reads nor writes wait for it.
 
+### Changed
+- Python 3.9 is no longer supported: the package now requires Python 3.10 or newer (3.9 reached end of life in October 2025). `pip` on 3.9 skips this version and installs the last release that supports it, and the test workflow runs on 3.10 to 3.13.
+
 ### Replication
 - The baseline is encoded a slice at a time, each about 256 KB of output and at most 8,192 elements, instead of in one call. One `json.dumps` call over a big container holds the GIL until it finishes, so the whole server, event loop included, was frozen for the length of the call; the event loop now keeps running during a `SYNC`. The engine lock is now held only to copy the state, and the copy is encoded after the lock is released, so reads are answered while a baseline is being built. Writes wait only for the freeze, the writes already in flight finishing and the copy, because none may fall between the snapshot and the follower being registered: the follower is registered as joining in the same step, and every write made while its baseline is built is queued for it, in the order it was applied, and sent right after the baseline. Each reaches it exactly once.
 - New flag `--max-sync-backlog` (default 64 MiB): how many bytes of writes may be queued for one joining follower. A follower that passes it is dropped (its connection is closed) and must `SYNC` again. The master's memory can grow by that much per joining follower while a baseline is built.
