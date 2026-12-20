@@ -16,6 +16,9 @@ A `SYNC` now builds the follower's baseline in slices instead of one `json.dumps
 - `get_snapshot_state` now returns a state that shares no mutable container with the store (the expiry map, each hash and each sorted set's member map are copied), and builds it from a C-speed copy of the keyspace in which only non-string values are rewritten. That copy is what runs under the lock: 1 million plain keys took 444 ms, now 66 ms.
 - The garbage-collector pause is safe for overlapping blocks (it comes back when the last one ends, and only if it was on before the first).
 
+### Documented
+- The server keeps at most 1,024 keys (the `lru_maxsize` default; there is no flag for it) and evicts the least recently used key past that. Because followers are not sent reads, a master and its followers can evict different keys. See `docs/limits.md`.
+
 ### Fixed
 - A hash with a field called `__type__` was written to a snapshot exactly as a typed value (a list, set, sorted set, stream or HyperLogLog) is, so a restore took it for one: a follower's baseline or a boot from `kedis.snapshot` could crash, or silently lose the key. This was already so in 0.3.3. A hash that has a `__type__` field is now written wrapped as `{"__type__": "hash", "data": {...}}`; every other hash is written exactly as before, so ordinary snapshots are unchanged. A restore takes a wrapper for a typed value only if it has exactly the keys `__type__` and `data`, a known kind and data of that kind's shape; anything else is kept as a hash, so snapshot files and masters from before this release restore too (the one exception is a hash that happens to look like a valid HyperLogLog, which cannot be told apart).
 - Compatibility: a 0.3.3 follower does not know the `hash` wrapper and leaves that one hash out of the baseline it restores (as it left it out before, or crashed). Upgrade followers first.

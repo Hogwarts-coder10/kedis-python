@@ -117,6 +117,12 @@ The last two are budgets for the whole reply, so many small values cannot add up
 
 While waiting for a large reply, `read_reply` does not decode again until the bytes the decoder asked for have arrived.
 
+## How many keys the store keeps (`KedisStore`, `lru_maxsize`)
+
+The server keeps at most **1,024 keys**. That is the default of `lru_maxsize`; the server has no flag for it (the interactive local mode uses 1,024 too), so it can be changed only by building the store yourself. A write that adds a 1,025th key deletes the least recently used key and writes the deletion to the AOF as a `DEL`. A read counts as a use; overwriting a key that exists never evicts. Past the cap the store holds exactly 1,024 keys, and it cannot be told to keep more or to refuse the write instead.
+
+A follower applies the same cap to the writes it is sent, but it is not sent reads, so it does not know which keys the master has been reading. Once the master holds more than 1,024 keys and has served reads, a master and its followers can evict different keys, and their data differs from then on.
+
 ## Not covered yet
 
 - **Whole-store commands hold the engine lock.** `SAVE` and `COMPACT` dump the whole store while holding it, so every other command waits: about 1 s for 3 million items.
