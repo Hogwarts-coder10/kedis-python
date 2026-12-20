@@ -128,7 +128,10 @@ def test_sync_survives_a_hash_with_wrapper_looking_fields(handler):
     state = handler.store.get_snapshot_state()
     body = frame_body(handler.snapshot_chunks())
     assert body == json.dumps(state).encode("utf-8")
-    assert json.loads(body)["data"]["h-skiplist"] == {"__type__": "skiplist", "data": "not a list or a dict"}
+    assert json.loads(body)["data"]["h-skiplist"] == {
+        "__type__": "hash",
+        "data": {"__type__": "skiplist", "data": "not a list or a dict"},
+    }  # marked as a hash, so a reader does not take it for a sorted set
 
 
 def test_a_big_hash_is_cut_into_slices(handler, monkeypatch):

@@ -146,6 +146,7 @@ def _stream(out: _Out, state) -> None:
 
 
 _TYPED_DATA = {
+    "hash": _flat_dict,
     "skiplist": _flat_dict,
     "set": _flat_list,
     "deque": _flat_list,

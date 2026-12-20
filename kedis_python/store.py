@@ -44,6 +44,8 @@ _HK_MIN_GAIN = 2048
 AOF_CHUNK = 1000
 
 
+_NOT_TYPED = object()  # see KedisStore._restore_typed
+
 class KedisStore:
     def __init__(
         self,
@@ -154,13 +156,52 @@ class KedisStore:
                     "__type__": "hll",
                     "data": base64.b64encode(v.to_bytes()).decode("ascii"),
                 }
+            elif type(v) is dict:  # a hash
+                v = dict(v)
+                if "__type__" in v:
+                    # A client can HSET a field called "__type__": left as it is, a
+                    # reader would take the hash for a typed value. Only such a hash
+                    # is wrapped; every other hash is written as it always was.
+                    v = {"__type__": "hash", "data": v}
+                serializable_data[k] = v
             else:
-                serializable_data[k] = dict(v) if type(v) is dict else v  # a hash
+                serializable_data[k] = v
 
         return {
             "data": serializable_data,
             "expires": dict(getattr(self, "_expires", {})),
         }
+
+    @staticmethod
+    def _restore_typed(v):
+        """The object a typed wrapper {"__type__": kind, "data": ...} stands for, or
+        _NOT_TYPED when `v` is not one. A wrapper is taken for a typed value only if
+        it has exactly those two keys, a kind that is known, and data of the shape
+        that kind has. Anything else is a hash (one a client gave a field called
+        "__type__", written by a version that did not wrap it), and is kept as it
+        is: it never makes a restore fail or loses the key."""
+        if type(v) is not dict or "__type__" not in v or len(v) != 2 or "data" not in v:
+            return _NOT_TYPED
+        kind, data = v["__type__"], v["data"]
+        if kind == "hash" and type(data) is dict:
+            return dict(data)
+        if kind == "skiplist" and type(data) is dict:
+            sl = SkipList()
+            for member, score in data.items():
+                sl.insert(score, member)
+            return sl
+        if kind == "set" and type(data) is list:
+            return set(data)
+        if kind == "deque" and type(data) is list:
+            return deque(data)
+        if kind == "stream" and type(data) is dict:
+            return Stream.from_state(data)
+        if kind == "hll" and type(data) is str:
+            try:
+                return HyperLogLog.from_bytes(base64.b64decode(data, validate=True))
+            except ValueError:  # not base64, or not the size of a HyperLogLog
+                return _NOT_TYPED
+        return _NOT_TYPED
 
     def restore_snapshot_state(self, state: dict) -> None:
         """
@@ -171,22 +212,8 @@ class KedisStore:
         self._data = {}
 
         for k, v in raw_data.items():
-            if isinstance(v, dict) and "__type__" in v:
-                if v["__type__"] == "skiplist":
-                    sl = SkipList()
-                    for member, score in v["data"].items():
-                        sl.insert(score, member)
-                    self._data[k] = sl
-                elif v["__type__"] == "set":
-                    self._data[k] = set(v["data"])
-                elif v["__type__"] == "deque":
-                    self._data[k] = deque(v["data"])
-                elif v["__type__"] == "stream":
-                    self._data[k] = Stream.from_state(v["data"])
-                elif v["__type__"] == "hll":
-                    self._data[k] = HyperLogLog.from_bytes(base64.b64decode(v["data"]))
-            else:
-                self._data[k] = v
+            restored = self._restore_typed(v)
+            self._data[k] = v if restored is _NOT_TYPED else restored
 
         if hasattr(self, "_lru_clear"):
             self._lru_clear()
