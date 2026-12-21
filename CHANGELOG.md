@@ -1,8 +1,8 @@
 # Changelog
 
-## 0.3.4 — unreleased
+## 0.3.4 — 2026-12-21
 
-A `SYNC` now builds the follower's baseline in slices instead of one `json.dumps` call over the whole store. What a follower receives is unchanged (the same JSON in the same frame, taken under the engine lock), and every write still reaches a joining follower exactly once and in the order the master applied it. Neither reads nor writes wait for it.
+A `SYNC` no longer freezes the master. The follower's baseline is built in slices, outside the engine lock and without holding writes back: reads and writes both carry on while it is built. Every write made meanwhile is queued for the joining follower (up to the new `--max-sync-backlog`) and sent right after the baseline, so each still reaches it exactly once and in the order the master applied it. A hash with a field called `__type__` no longer breaks a restore. Python 3.9 is no longer supported.
 
 ### Changed
 - Python 3.9 is no longer supported: the package now requires Python 3.10 or newer (3.9 reached end of life in October 2025). `pip` on 3.9 skips this version and installs the last release that supports it, and the test workflow runs on 3.10 to 3.13.
@@ -26,13 +26,14 @@ A `SYNC` now builds the follower's baseline in slices instead of one `json.dumps
 ### Measured
 One test machine (one core, Python 3.12, short strings), median of 7 builds, old to new. Time to build the baseline: list of 3 million elements 623 ms to 524 ms; set of 1 million 358 ms to 318 ms; stream of 500,000 entries 1679 ms to 572 ms; 900 strings of 100 KB 485 ms to 287 ms. Longest event-loop gap while it ran: 355 ms to 50 ms, 231 ms to 51 ms, 378 ms to 81 ms, 300 ms to 10 ms; a hash of 1 million fields 106 ms to 10 ms (build time 147 ms to 164 ms). Extra memory while it built: 285 MB to 103 MB (list), 99 MB to 30 MB (stream), 257 MB to 86 MB (strings). Timings on this machine varied by 20% or more between identical runs, so treat small differences as noise.
 
-Reads during a `SYNC` (a list of 3 million elements, a read every 2 ms, same machine, 3 runs): the longest a read waited fell from 179 to 219 ms (the whole build) to 5 ms. Copying the state under the lock took about 25 ms for that list and 66 ms for 1 million plain keys (444 ms before); the baseline itself took about the same time to build as before (0.2 s).
+Reads during a `SYNC` (a list of 3 million elements, a read every 2 ms, same machine, 3 runs): the longest a read waited fell from between 179 and 219 ms (the whole build) to 5 ms. Copying the state under the lock took about 25 ms for that list and 66 ms for 1 million plain keys (444 ms before); the baseline itself took about the same time to build as before (0.2 s).
 
 ### Known
 - Building a baseline takes longer than in 0.3.3 for the two kinds of value that are a dict, and less for the others. On one test machine (one core, Python 3.12, alternating runs against 0.3.3, best of nine builds): a sorted set of 1 million members took about 25% longer (about 316 ms, now about 404 ms) and a hash of 1 million fields about 30% to 50% longer (about 148 ms, now 190 ms to 220 ms). A set of 1 million members, a list of 3 million elements and 1 million plain keys took about 20%, 30% and 50% less (one run each). Splitting a dict into slices costs more than the chunking saves, but the engine lock is held only for the copy (27 ms for the sorted set, against the whole build before) and the event loop keeps running.
 - A write's reply does not mean a follower that is still joining has the write; followers already live are waited for as before.
 - A huge baseline (or a huge write) is still sent as one frame. Splitting them into fragments needs a change to the wire format and is planned for 0.4.0.
 - The copy of the state exists, next to the live data, until it is encoded; peak memory is higher by that copy.
+- Restoring a snapshot (a follower's baseline, or a boot from `kedis.snapshot`) that holds more keys than the store's cap raises `RuntimeError: dictionary changed size during iteration`. The server enforces the same cap of 1,024 keys on every node, so such a snapshot is not expected, but a store built with a different cap could produce one. The fix is planned for 0.4.0.
 
 ## 0.3.3 — 2026-10-28
 
