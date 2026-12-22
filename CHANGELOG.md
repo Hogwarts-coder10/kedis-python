@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.0 — unreleased
+
+### Added
+- Releases are published to PyPI by a GitHub Actions workflow (`release.yml`) with Trusted Publishing and signed build-provenance attestations (PEP 740), so no API token is stored anywhere. The publish jobs run no code of ours and have no permission but the one that publishing needs, every action in the workflow is pinned to a commit, and tests read the workflows to keep it that way (and to reject a workflow file that defines a key twice). See `docs/releasing.md`.
+
 ## 0.3.4 — 2026-12-21
 
 A `SYNC` no longer freezes the master. The follower's baseline is built in slices, outside the engine lock and without holding writes back: reads and writes both carry on while it is built. Every write made meanwhile is queued for the joining follower (up to the new `--max-sync-backlog`) and sent right after the baseline, so each still reaches it exactly once and in the order the master applied it. A hash with a field called `__type__` no longer breaks a restore. Python 3.9 is no longer supported.
