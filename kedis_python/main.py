@@ -571,6 +571,7 @@ class KedisClient:
                     "  [green]XREADGROUP[/green] GROUP g c [COUNT n] [BLOCK ms] STREAMS key... id... : Read as a consumer ('>' = new entries)\n"
                     "  [green]XACK[/green] key group id...   : Acknowledge handled entries\n"
                     "  [green]XPENDING[/green] key group     : Entries delivered but not yet acknowledged\n"
+                    "  [green]XCLAIM[/green] key group consumer min-idle id... : Take over pending entries\n"
                     "  [green]XINFO[/green] GROUPS|CONSUMERS key \\[group] : Group and consumer details\n\n"
                     "[bold cyan]Transactions (Optimistic Locking)[/bold cyan]\n"
                     "  [green]MULTI / EXEC / DISCARD[/green] : Queue commands, run them together, or throw them away\n"
@@ -785,6 +786,7 @@ class KedisClient:
         "XREVRANGE": "Stream Range (newest first)",
         "XREAD": "Stream Read",
         "XREADGROUP": "Group Read",
+        "XCLAIM": "Claimed Entries",
     }
 
     def _decode_kesp_value(self, raw_bytes):
@@ -891,7 +893,7 @@ class KedisClient:
         return out
 
     def _render_stream_reply(self, cmd, raw_input, value) -> bool:
-        """Draws XRANGE / XREVRANGE / XREAD / XREADGROUP replies as stream
+        """Draws XRANGE / XREVRANGE / XREAD / XREADGROUP / XCLAIM replies as stream
         tables. Returns False (nothing printed) when the reply doesn't fit, so
         the generic text path still shows it."""
         if not isinstance(value, list) or not value:
@@ -922,7 +924,7 @@ class KedisClient:
                 if entries is None:
                     return False
                 groups.append((str(item[0]), entries))
-        else:  # XRANGE / XREVRANGE: [entries] for the key typed by the user
+        else:  # XRANGE / XREVRANGE / XCLAIM: [entries] for the key typed by the user
             entries = self._stream_entries(value)
             if entries is None:
                 return False

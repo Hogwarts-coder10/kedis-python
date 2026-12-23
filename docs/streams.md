@@ -105,6 +105,21 @@ OK
 
 `XPENDING key group` summarises the PEL: total, smallest ID, largest ID and a count per consumer. With a range (`start end count [consumer]`, optionally `IDLE min-idle-time` first) it lists entries as `[id, consumer, idle-ms, delivery-count]`.
 
+### Claiming entries
+
+`XCLAIM key group consumer min-idle-time id [id ...]` moves pending entries to another consumer, typically one that has stopped. Only entries idle for at least `min-idle-time` ms are moved, so two workers trying to claim the same entry don't both get it (with `0`, anything pending is moved). The consumer is created if needed, even when nothing is claimed. Each claim restarts the idle time and counts as a delivery attempt.
+
+| Option | Effect |
+| :-- | :-- |
+| `IDLE ms` | The entry counts as last delivered `ms` ago. |
+| `TIME unix-ms` | The same, as an absolute time. A time in the future means now. |
+| `RETRYCOUNT n` | Sets the delivery count to `n`. A negative value is ignored. |
+| `FORCE` | Also claims entries that exist but are not pending. |
+| `JUSTID` | Replies with IDs only, and does not add to the delivery count. |
+| `LASTID id` | Moves the group's cursor forward to `id`. It never moves back. |
+
+A pending entry that has been `XDEL`ed or trimmed is dropped from the PEL and left out of the reply. Unlike Redis, an ID given twice is claimed and returned once.
+
 `XINFO GROUPS key` and `XINFO CONSUMERS key group` describe groups and consumers (below). `XGROUP DELCONSUMER` removes a consumer and **drops its pending entries**, returning how many it had; `XGROUP DESTROY` removes the whole group.
 
 ```
@@ -129,7 +144,7 @@ OK
 
 | Reply | When |
 | :-- | :-- |
-| `NOGROUP No such key 'k' or consumer group 'g' ...` | `XREADGROUP` or `XPENDING` on a missing key or group |
+| `NOGROUP No such key 'k' or consumer group 'g' ...` | `XREADGROUP`, `XPENDING` or `XCLAIM` on a missing key or group |
 | `NOGROUP No such consumer group 'g' for key name 'k'` | `XGROUP` subcommands and `XINFO CONSUMERS` on a missing group |
 | `BUSYGROUP Consumer Group name already exists` | `XGROUP CREATE` of an existing group |
 | `The XGROUP subcommand requires the key to exist...` | `XGROUP` on a missing key without `MKSTREAM` |
@@ -146,14 +161,14 @@ Streams are logged and replicated as **fully resolved records**: every ID, times
 * Replicas receive `XADD` with the ID the master assigned, never a `*`.
 * Group changes are sent to replicas as the records they produced, wrapped in an internal `XGAPPLY` command. Replicas never re-run `XREADGROUP`, which would pick its own entries and timestamps. A read that changed nothing sends nothing.
 * `XGAPPLY` exists only for replication: network clients get `unknown command`, and the CLI doesn't offer it.
-* `XGROUP`, `XREADGROUP` and `XACK` are writes: a read-only replica refuses them.
+* `XGROUP`, `XREADGROUP`, `XACK` and `XCLAIM` are writes: a read-only replica refuses them.
 * Snapshots and `COMPACT` keep groups, consumers and the PEL.
 
 ---
 
 ## 🚧 Known Limits
 
-* **No `XCLAIM` or `XAUTOCLAIM`.** A dead consumer's pending entries can be listed and acknowledged, but not taken over by another consumer.
+* **No `XAUTOCLAIM`.** Find a dead consumer's entries with `XPENDING`, then take them over with `XCLAIM`.
 * **`XINFO STREAM` is not implemented**, only `XINFO GROUPS` and `XINFO CONSUMERS`.
 * **`ENTRIESREAD` is rejected**, and `entries-read` and `lag` in `XINFO GROUPS` are always `(nil)`.
 * **Names:** group and consumer names must be printable ASCII with no spaces, because they are written to the whitespace-separated AOF. Stream *field and value text* has no such limit.

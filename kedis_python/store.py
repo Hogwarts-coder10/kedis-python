@@ -1649,7 +1649,7 @@ class KedisStore:
                     f"NOGROUP No such key '{key}' or consumer group '{group}' "
                     "in XREADGROUP with GROUP option"
                 )
-            if context == "xpending":
+            if context in ("xpending", "xclaim"):
                 raise StreamError(
                     f"NOGROUP No such key '{key}' or consumer group '{group}'"
                 )
@@ -1770,6 +1770,67 @@ class KedisStore:
                 [["XACK", key, group, *[format_id(sid) for sid in owned]]]
             )
         return len(owned)
+
+    def xclaim(
+        self, key, group, consumer, min_idle, ids, *, idle=None, unix_time=None,
+        retrycount=None, force=False, justid=False, lastid=None,
+    ) -> list:  # fmt: skip
+        """Moves pending entries to `consumer`. `ids` are ID tuples. Returns
+        [(id, fields)] for the entries claimed; fields is None with `justid`.
+
+        An entry is skipped if it has been delivered within `min_idle` ms, or
+        is not pending (unless `force`). A pending entry that no longer exists
+        in the stream is dropped from the PEL. A repeated ID counts once."""
+        check_name(group)
+        check_name(consumer)
+        stream, g = self._group_of(key, group, "xclaim")
+        now = self._now_ms()
+        delivered = now
+        if idle is not None:
+            delivered = now - idle
+        elif unix_time is not None:
+            delivered = unix_time
+        if not 0 <= delivered <= now:
+            delivered = now
+
+        if lastid is not None and lastid > g.last_id:
+            self._commit_group_records([["XGLAST", key, group, format_id(lastid)]])
+        if consumer not in g.consumers:  # created even if nothing gets claimed
+            self._commit_group_records(
+                [["XGCONS", key, group, consumer, str(now), "-1"]]
+            )
+
+        claimed = []
+        for sid in dict.fromkeys(ids):
+            id_text, fields = format_id(sid), stream.entry_fields(sid)
+            pending = g.pel.get(sid)
+            if fields is None:
+                if pending is not None:
+                    self._commit_group_records([["XACK", key, group, id_text]])
+                continue
+            if pending is None:
+                if not force:
+                    continue
+                tries = 1  # as in Redis, a forced entry starts with one delivery
+            else:
+                if min_idle > 0 and now - pending.delivery_ms < min_idle:
+                    continue
+                tries = pending.count
+            if retrycount is not None and retrycount >= 0:
+                tries = retrycount
+            elif not justid:
+                tries = min(tries + 1, 2**63 - 1)
+            self._commit_group_records(
+                [["XGPEL", key, group, consumer, id_text, str(delivered), str(tries)]]
+            )
+            claimed.append((id_text, None if justid else fields))
+
+        if claimed:  # XGPEL may be backdated (IDLE/TIME): record the activity now
+            self._commit_group_records(
+                [["XGCONS", key, group, consumer, str(now), str(now)]]
+            )
+        self._touch_read(key)
+        return claimed
 
     def xpending_summary(self, key, group):
         """(total, min_id, max_id, [(consumer, count), ...]); ids None when empty."""

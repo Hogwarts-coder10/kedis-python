@@ -6,7 +6,7 @@ from typing import Any
 from .parser import BulkString, KESPEncoder
 from .snapshot import encode_state, paused_gc
 from .store import KedisStore
-from .stream import StreamError
+from .stream import StreamError, parse_id
 
 
 class CommandHandler:
@@ -76,6 +76,7 @@ class CommandHandler:
             "XREADGROUP": self._handle_xreadgroup,
             "XACK": self._handle_xack,
             "XPENDING": self._handle_xpending,
+            "XCLAIM": self._handle_xclaim,
             "XINFO": self._handle_xinfo,
             "XGAPPLY": self._handle_xgapply,  # internal: replication only
         }
@@ -109,10 +110,11 @@ class CommandHandler:
             "XGROUP",
             "XREADGROUP",
             "XACK",
+            "XCLAIM",
         }
 
     # Commands whose effect is carried to replicas as resolved records.
-    GROUP_COMMANDS = frozenset({"XGROUP", "XREADGROUP", "XACK"})
+    GROUP_COMMANDS = frozenset({"XGROUP", "XREADGROUP", "XACK", "XCLAIM"})
 
     # Dispatchable, but never meant for a person to type (replication only).
     INTERNAL_COMMANDS = frozenset({"XGAPPLY"})
@@ -1022,6 +1024,58 @@ class CommandHandler:
                 key, group, tokens[i], tokens[i + 1], count, consumer, min_idle
             )
             return [[BulkString(sid), BulkString(c), idle, k] for sid, c, idle, k in rows]
+
+        return self._guarded(run)
+
+    def _handle_xclaim(self, tokens: list[str]):
+        """XCLAIM key group consumer min-idle-time id [id ...] [IDLE ms]
+        [TIME unix-ms] [RETRYCOUNT n] [FORCE] [JUSTID] [LASTID id]"""
+        n = len(tokens)
+        if n < 6:
+            return "-ERR wrong number of arguments for 'xclaim' command"
+        key, group, consumer = tokens[1:4]
+
+        def number(text, message):
+            value = self._to_int(text, message)
+            if not -(2**63) <= value < 2**63:
+                raise StreamError(message)
+            return value
+
+        def run():
+            min_idle = number(tokens[4], "ERR Invalid min-idle-time argument for XCLAIM")
+            i, ids = 5, []
+            while i < n:  # IDs run until the first token that is not one
+                try:
+                    ids.append(parse_id(tokens[i]))
+                except StreamError:
+                    break
+                i += 1
+
+            options = {}
+            while i < n:
+                option = tokens[i].upper()
+                if option in ("FORCE", "JUSTID"):
+                    options[option.lower()] = True
+                elif option in ("IDLE", "TIME", "RETRYCOUNT") and i + 1 < n:
+                    i += 1
+                    value = number(tokens[i], f"ERR Invalid {option} option argument for XCLAIM")
+                    if option == "RETRYCOUNT":
+                        options["retrycount"] = value
+                    else:  # IDLE and TIME set the same thing: the last one wins
+                        options.pop("idle", None)
+                        options.pop("unix_time", None)
+                        options["idle" if option == "IDLE" else "unix_time"] = value
+                elif option == "LASTID" and i + 1 < n:
+                    i += 1
+                    options["lastid"] = parse_id(tokens[i])
+                else:
+                    raise StreamError(f"ERR Unrecognized XCLAIM option '{tokens[i]}'")
+                i += 1
+
+            claimed = self.store.xclaim(key, group, consumer, min_idle, ids, **options)
+            if options.get("justid"):
+                return [BulkString(sid) for sid, _ in claimed]
+            return self._format_entries(claimed)
 
         return self._guarded(run)
 

@@ -399,6 +399,11 @@ Without a range: a summary of the pending list. With one: the entries themselves
 * **Returns:** Summary: `[total, smallest-id, largest-id, [[consumer, count], ...]]` (`[0, (nil), (nil), (nil)]` when empty). Range: an Array of `[id, consumer, idle-ms, delivery-count]`.
 * **Example:** `XPENDING orders shipping - + 10`
 
+### `XCLAIM key group consumer min-idle-time id [id ...] [IDLE ms] [TIME unix-ms] [RETRYCOUNT n] [FORCE] [JUSTID] [LASTID id]`
+Moves pending entries to `consumer`, if they have been idle for at least `min-idle-time` ms. See [Streams](streams.md#claiming-entries) for the options.
+* **Returns:** An Array of the claimed entries, or of their IDs with `JUSTID`.
+* **Example:** `XCLAIM orders shipping w2 60000 1-0`
+
 ### `XINFO GROUPS key`
 * **Returns:** One entry per group, as `name`, `consumers`, `pending`, `last-delivered-id`, `entries-read` and `lag` with their values. `entries-read` and `lag` are always `(nil)`.
 * **Example:** `XINFO GROUPS orders`

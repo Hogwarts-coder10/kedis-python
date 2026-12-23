@@ -60,7 +60,7 @@ class TestCommandCoverage:
 
     def test_the_known_gaps_are_stated(self):
         text = read("docs/streams.md")
-        for gap in ("XCLAIM", "XAUTOCLAIM", "XINFO STREAM", "ENTRIESREAD", "Exact trimming"):
+        for gap in ("XAUTOCLAIM", "XINFO STREAM", "ENTRIESREAD", "Exact trimming"):
             assert gap in text, gap
 
 

@@ -382,6 +382,21 @@ _ENTRIES = [
         ["XPENDING orders shipping", "XPENDING orders shipping - + 10"],
     ),
     _c(
+        "XCLAIM",
+        "XCLAIM key group consumer min-idle-time id [id ...] [IDLE ms] [TIME unix-ms] [RETRYCOUNT n] [FORCE] [JUSTID] [LASTID id]",
+        "Take over pending entries from another consumer",
+        "Gives the listed pending entries to the consumer, if they have been idle for at least "
+        "min-idle-time ms. IDLE or TIME set the new delivery time, RETRYCOUNT sets the delivery "
+        "count, FORCE also claims entries that are not pending, LASTID moves the group's cursor "
+        "forward.",
+        "an array of the claimed entries, or of their IDs with JUSTID",
+        ["XCLAIM orders shipping w2 60000 1-0", "XCLAIM orders shipping w2 0 1-0 JUSTID"],
+        notes=[
+            "A claim counts as a delivery attempt, except with JUSTID.",
+            "A pending entry that was deleted from the stream is dropped from the pending list.",
+        ],
+    ),
+    _c(
         "XINFO", "XINFO GROUPS key",
         "Describe a stream's groups and consumers",
         "GROUPS lists each group's name, consumers, pending count and last-delivered ID. "
@@ -611,7 +626,7 @@ FAMILIES = {
     "BITMAPS": ("Bitmap Commands", ("SETBIT", "GETBIT", "BITCOUNT", "BITOP")),
     "HYPERLOGLOG": ("HyperLogLog Commands", ("PFADD", "PFCOUNT", "PFMERGE")),
     "STREAMS": ("Stream Commands", ("XADD", "XLEN", "XRANGE", "XREVRANGE", "XREAD", "XDEL", "XTRIM")),
-    "GROUPS": ("Consumer Group Commands", ("XGROUP", "XREADGROUP", "XACK", "XPENDING", "XINFO")),
+    "GROUPS": ("Consumer Group Commands", ("XGROUP", "XREADGROUP", "XACK", "XPENDING", "XCLAIM", "XINFO")),
     "TRANSACTIONS": ("Transaction Commands", ("MULTI", "EXEC", "DISCARD", "WATCH", "UNWATCH")),
     "PUBSUB": ("Pub/Sub Commands", ("SUBSCRIBE", "PUBLISH")),
     "PERSISTENCE": ("Persistence & Config", ("SAVE", "COMPACT", "CONFIG")),
