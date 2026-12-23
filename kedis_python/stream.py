@@ -143,6 +143,11 @@ class Group:
         j = bisect.bisect_right(self._pel_ids, hi)
         return self._pel_ids[i:j]
 
+    def pending_page(self, lo, limit: int) -> list:
+        """The first `limit` PEL IDs that are >= lo, as a new list."""
+        i = bisect.bisect_left(self._pel_ids, lo)
+        return self._pel_ids[i : i + limit]
+
     def pending_after(self, consumer: str, sid, count=None) -> list:
         """IDs in `consumer`'s PEL strictly greater than `sid`, in order."""
         if count is not None and count <= 0:

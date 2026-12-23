@@ -572,6 +572,7 @@ class KedisClient:
                     "  [green]XACK[/green] key group id...   : Acknowledge handled entries\n"
                     "  [green]XPENDING[/green] key group     : Entries delivered but not yet acknowledged\n"
                     "  [green]XCLAIM[/green] key group consumer min-idle id... : Take over pending entries\n"
+                    "  [green]XAUTOCLAIM[/green] key group consumer min-idle start : Scan and take over idle entries\n"
                     "  [green]XINFO[/green] GROUPS|CONSUMERS key \\[group] : Group and consumer details\n\n"
                     "[bold cyan]Transactions (Optimistic Locking)[/bold cyan]\n"
                     "  [green]MULTI / EXEC / DISCARD[/green] : Queue commands, run them together, or throw them away\n"
@@ -787,6 +788,7 @@ class KedisClient:
         "XREAD": "Stream Read",
         "XREADGROUP": "Group Read",
         "XCLAIM": "Claimed Entries",
+        "XAUTOCLAIM": "Auto-claimed Entries",
     }
 
     def _decode_kesp_value(self, raw_bytes):
@@ -893,14 +895,24 @@ class KedisClient:
         return out
 
     def _render_stream_reply(self, cmd, raw_input, value) -> bool:
-        """Draws XRANGE / XREVRANGE / XREAD / XREADGROUP / XCLAIM replies as stream
+        """Draws XRANGE / XREVRANGE / XREAD / XREADGROUP / XCLAIM /
+        XAUTOCLAIM replies as stream
         tables. Returns False (nothing printed) when the reply doesn't fit, so
         the generic text path still shows it."""
         if not isinstance(value, list) or not value:
             return False
 
         title = self.STREAM_VIEWS[cmd]
-        groups = []
+        groups, footer = [], []
+        if cmd == "XAUTOCLAIM":  # [cursor, entries, deleted ids]
+            if len(value) != 3 or not all(isinstance(v, list) for v in value[1:]):
+                return False
+            cursor, value, deleted = value
+            if not value:
+                return False
+            footer.append(f"Next cursor: {cursor}")
+            if deleted:
+                footer.append(f"Deleted, dropped from pending: {', '.join(deleted)}")
         if cmd == "XREADGROUP":  # name the reader in the title: "Group Read (g/c)"
             words = raw_input.split()
             upper = [w.upper() for w in words]
@@ -924,7 +936,7 @@ class KedisClient:
                 if entries is None:
                     return False
                 groups.append((str(item[0]), entries))
-        else:  # XRANGE / XREVRANGE / XCLAIM: [entries] for the key typed by the user
+        else:  # XRANGE / XREVRANGE / XCLAIM / XAUTOCLAIM: [entries] for the key typed by the user
             entries = self._stream_entries(value)
             if entries is None:
                 return False
@@ -933,6 +945,8 @@ class KedisClient:
 
         for key, entries in groups:
             UI.render_stream(key, entries, title)
+        for line in footer:
+            console.print(line, markup=False)
         return True
 
     def _handle_tcp_crash(self):

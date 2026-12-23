@@ -1649,7 +1649,7 @@ class KedisStore:
                     f"NOGROUP No such key '{key}' or consumer group '{group}' "
                     "in XREADGROUP with GROUP option"
                 )
-            if context in ("xpending", "xclaim"):
+            if context in ("xpending", "xclaim"):  # XAUTOCLAIM too
                 raise StreamError(
                     f"NOGROUP No such key '{key}' or consumer group '{group}'"
                 )
@@ -1795,11 +1795,7 @@ class KedisStore:
 
         if lastid is not None and lastid > g.last_id:
             self._commit_group_records([["XGLAST", key, group, format_id(lastid)]])
-        if consumer not in g.consumers:  # created even if nothing gets claimed
-            self._commit_group_records(
-                [["XGCONS", key, group, consumer, str(now), "-1"]]
-            )
-
+        self._add_claimer(key, g, consumer, now)
         claimed = []
         for sid in dict.fromkeys(ids):
             id_text, fields = format_id(sid), stream.entry_fields(sid)
@@ -1826,11 +1822,71 @@ class KedisStore:
             claimed.append((id_text, None if justid else fields))
 
         if claimed:  # XGPEL may be backdated (IDLE/TIME): record the activity now
-            self._commit_group_records(
-                [["XGCONS", key, group, consumer, str(now), str(now)]]
-            )
+            self._mark_claimer_active(key, group, consumer, now)
         self._touch_read(key)
         return claimed
+
+    def _add_claimer(self, key, g, consumer, now: int) -> None:
+        """The claiming consumer is created even if nothing gets claimed."""
+        if consumer not in g.consumers:
+            self._commit_group_records(
+                [["XGCONS", key, g.name, consumer, str(now), "-1"]]
+            )
+
+    def _mark_claimer_active(self, key, group, consumer, now: int) -> None:
+        self._commit_group_records(
+            [["XGCONS", key, group, consumer, str(now), str(now)]]
+        )
+
+    # One call runs under the engine lock and logs one record per claim.
+    XAUTOCLAIM_MAX_COUNT = 10_000
+    XAUTOCLAIM_SCAN_FACTOR = 10  # as in Redis: entries examined per COUNT
+
+    def xautoclaim(
+        self, key, group, consumer, min_idle, start, count=100, justid=False
+    ) -> tuple:
+        """Scans the PEL from the ID tuple `start` and claims entries idle for
+        at least `min_idle` ms. Returns (cursor, [(id, fields)], [deleted ids]).
+
+        At most `count` entries are claimed or dropped as deleted, and at most
+        10 * count examined. The cursor is where the next call should start,
+        "0-0" once the scan has reached the end."""
+        check_name(group)
+        check_name(consumer)
+        stream, g = self._group_of(key, group, "xclaim")
+        now = self._now_ms()
+        count = min(count, self.XAUTOCLAIM_MAX_COUNT)
+        attempts = count * self.XAUTOCLAIM_SCAN_FACTOR
+        # A copy, one longer than we may examine so it holds the next cursor.
+        page = g.pending_page(start, attempts + 1)
+
+        self._add_claimer(key, g, consumer, now)
+        claimed, deleted, examined = [], [], 0
+        for sid in page[:attempts]:
+            if count == 0:
+                break
+            examined += 1
+            id_text, fields = format_id(sid), stream.entry_fields(sid)
+            if fields is None:
+                self._commit_group_records([["XACK", key, group, id_text]])
+                deleted.append(id_text)
+                count -= 1
+                continue
+            pending = g.pel[sid]
+            if min_idle > 0 and now - pending.delivery_ms < min_idle:
+                continue
+            tries = pending.count if justid else min(pending.count + 1, 2**63 - 1)
+            self._commit_group_records(
+                [["XGPEL", key, group, consumer, id_text, str(now), str(tries)]]
+            )
+            claimed.append((id_text, None if justid else fields))
+            count -= 1
+
+        if claimed:
+            self._mark_claimer_active(key, group, consumer, now)
+        self._touch_read(key)
+        cursor = format_id(page[examined]) if examined < len(page) else "0-0"
+        return cursor, claimed, deleted
 
     def xpending_summary(self, key, group):
         """(total, min_id, max_id, [(consumer, count), ...]); ids None when empty."""

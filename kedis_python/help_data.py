@@ -397,6 +397,19 @@ _ENTRIES = [
         ],
     ),
     _c(
+        "XAUTOCLAIM",
+        "XAUTOCLAIM key group consumer min-idle-time start [COUNT n] [JUSTID]",
+        "Scan the pending list and take over idle entries",
+        "Claims pending entries idle for at least min-idle-time ms, scanning from start. Call it "
+        "again with the returned cursor until the cursor is 0-0.",
+        "[next-cursor, claimed entries (IDs with JUSTID), deleted IDs]",
+        ["XAUTOCLAIM orders shipping w2 60000 0", "XAUTOCLAIM orders shipping w2 0 0 COUNT 10 JUSTID"],
+        notes=[
+            "COUNT defaults to 100 and is capped at 10000. A call examines at most 10 x COUNT entries.",
+            "A claim counts as a delivery attempt, except with JUSTID.",
+        ],
+    ),
+    _c(
         "XINFO", "XINFO GROUPS key",
         "Describe a stream's groups and consumers",
         "GROUPS lists each group's name, consumers, pending count and last-delivered ID. "
@@ -626,7 +639,7 @@ FAMILIES = {
     "BITMAPS": ("Bitmap Commands", ("SETBIT", "GETBIT", "BITCOUNT", "BITOP")),
     "HYPERLOGLOG": ("HyperLogLog Commands", ("PFADD", "PFCOUNT", "PFMERGE")),
     "STREAMS": ("Stream Commands", ("XADD", "XLEN", "XRANGE", "XREVRANGE", "XREAD", "XDEL", "XTRIM")),
-    "GROUPS": ("Consumer Group Commands", ("XGROUP", "XREADGROUP", "XACK", "XPENDING", "XCLAIM", "XINFO")),
+    "GROUPS": ("Consumer Group Commands", ("XGROUP", "XREADGROUP", "XACK", "XPENDING", "XCLAIM", "XAUTOCLAIM", "XINFO")),
     "TRANSACTIONS": ("Transaction Commands", ("MULTI", "EXEC", "DISCARD", "WATCH", "UNWATCH")),
     "PUBSUB": ("Pub/Sub Commands", ("SUBSCRIBE", "PUBLISH")),
     "PERSISTENCE": ("Persistence & Config", ("SAVE", "COMPACT", "CONFIG")),

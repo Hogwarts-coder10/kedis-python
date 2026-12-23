@@ -369,7 +369,7 @@ Current limitations include:
 * no memory-based eviction ceiling (LRU tracks usage, but isn't yet tied to a hard memory limit); the server keeps at most 1,024 keys and evicts the least recently used one past that, which can make a master and its followers hold different keys (see [docs/limits.md](https://github.com/Hogwarts-coder10/kedis-python/blob/main/docs/limits.md#how-many-keys-the-store-keeps-kedisstore-lru_maxsize))
 * AOF persistence is not buffered — writes can trigger a sync depending on config
 * `SAVE` and `COMPACT` hold the engine lock while they dump the store, so other commands wait (about 1 s for 3 million items); a write forwarded to followers is encoded on the event loop in one go (about 0.55 s for a command with 1,000,000 arguments). Both are listed in [Limits & Budgets](https://github.com/Hogwarts-coder10/kedis-python/blob/main/docs/limits.md#not-covered-yet)
-* consumer groups have no `XAUTOCLAIM` yet; the full list of stream limits is in [docs/streams.md](https://github.com/Hogwarts-coder10/kedis-python/blob/main/docs/streams.md#-known-limits)
+* the full list of stream limits is in [docs/streams.md](https://github.com/Hogwarts-coder10/kedis-python/blob/main/docs/streams.md#-known-limits)
 
 These limitations are intentional learning opportunities and areas of active development.
 

@@ -6,7 +6,7 @@ from typing import Any
 from .parser import BulkString, KESPEncoder
 from .snapshot import encode_state, paused_gc
 from .store import KedisStore
-from .stream import StreamError, parse_id
+from .stream import StreamError, parse_bound, parse_id
 
 
 class CommandHandler:
@@ -77,6 +77,7 @@ class CommandHandler:
             "XACK": self._handle_xack,
             "XPENDING": self._handle_xpending,
             "XCLAIM": self._handle_xclaim,
+            "XAUTOCLAIM": self._handle_xautoclaim,
             "XINFO": self._handle_xinfo,
             "XGAPPLY": self._handle_xgapply,  # internal: replication only
         }
@@ -111,10 +112,13 @@ class CommandHandler:
             "XREADGROUP",
             "XACK",
             "XCLAIM",
+            "XAUTOCLAIM",
         }
 
     # Commands whose effect is carried to replicas as resolved records.
-    GROUP_COMMANDS = frozenset({"XGROUP", "XREADGROUP", "XACK", "XCLAIM"})
+    GROUP_COMMANDS = frozenset(
+        {"XGROUP", "XREADGROUP", "XACK", "XCLAIM", "XAUTOCLAIM"}
+    )
 
     # Dispatchable, but never meant for a person to type (replication only).
     INTERNAL_COMMANDS = frozenset({"XGAPPLY"})
@@ -1035,11 +1039,7 @@ class CommandHandler:
             return "-ERR wrong number of arguments for 'xclaim' command"
         key, group, consumer = tokens[1:4]
 
-        def number(text, message):
-            value = self._to_int(text, message)
-            if not -(2**63) <= value < 2**63:
-                raise StreamError(message)
-            return value
+        number = self._to_int64
 
         def run():
             min_idle = number(tokens[4], "ERR Invalid min-idle-time argument for XCLAIM")
@@ -1076,6 +1076,51 @@ class CommandHandler:
             if options.get("justid"):
                 return [BulkString(sid) for sid, _ in claimed]
             return self._format_entries(claimed)
+
+        return self._guarded(run)
+
+    def _to_int64(self, text: str, message: str) -> int:
+        value = self._to_int(text, message)
+        if not -(2**63) <= value < 2**63:
+            raise StreamError(message)
+        return value
+
+    def _handle_xautoclaim(self, tokens: list[str]):
+        """XAUTOCLAIM key group consumer min-idle-time start [COUNT n] [JUSTID]"""
+        n = len(tokens)
+        if n < 6:
+            return "-ERR wrong number of arguments for 'xautoclaim' command"
+        key, group, consumer = tokens[1:4]
+
+        def run():
+            min_idle = self._to_int64(
+                tokens[4], "ERR Invalid min-idle-time argument for XAUTOCLAIM"
+            )
+            start = parse_bound(tokens[5], True)
+            i, count, justid = 6, 100, False
+            while i < n:
+                option = tokens[i].upper()
+                if option == "JUSTID":
+                    justid = True
+                elif option == "COUNT" and i + 1 < n:
+                    i += 1
+                    count = self._to_int64(tokens[i], "ERR COUNT must be > 0")
+                    if count < 1:
+                        raise StreamError("ERR COUNT must be > 0")
+                else:
+                    raise StreamError("ERR syntax error")
+                i += 1
+
+            cursor, claimed, deleted = self.store.xautoclaim(
+                key, group, consumer, min_idle, start, count, justid
+            )
+            return [
+                BulkString(cursor),
+                [BulkString(sid) for sid, _ in claimed]
+                if justid
+                else self._format_entries(claimed),
+                [BulkString(sid) for sid in deleted],
+            ]
 
         return self._guarded(run)
 

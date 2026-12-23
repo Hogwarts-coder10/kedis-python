@@ -4,6 +4,7 @@
 
 ### Added
 - `XCLAIM` takes over another consumer's pending entries, with `IDLE`, `TIME`, `RETRYCOUNT`, `FORCE`, `JUSTID` and `LASTID`. It is logged and replicated as the same resolved records as the other group commands. An ID given twice is claimed once.
+- `XAUTOCLAIM` scans the pending list from a cursor and takes over entries idle long enough, with `COUNT` (default 100, at most 10,000) and `JUSTID`. Pending entries that were deleted from the stream are dropped and reported.
 - Releases are published to PyPI by a GitHub Actions workflow (`release.yml`) with Trusted Publishing and signed build-provenance attestations (PEP 740), so no API token is stored anywhere. The publish jobs run no code of ours and have no permission but the one that publishing needs, every action in the workflow is pinned to a commit, and tests read the workflows to keep it that way (and to reject a workflow file that defines a key twice). See `docs/releasing.md`.
 
 ## 0.3.4 — 2026-12-21

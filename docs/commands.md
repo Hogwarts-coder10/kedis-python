@@ -404,6 +404,11 @@ Moves pending entries to `consumer`, if they have been idle for at least `min-id
 * **Returns:** An Array of the claimed entries, or of their IDs with `JUSTID`.
 * **Example:** `XCLAIM orders shipping w2 60000 1-0`
 
+### `XAUTOCLAIM key group consumer min-idle-time start [COUNT n] [JUSTID]`
+Scans the pending list from `start` and claims entries idle for at least `min-idle-time` ms. See [Streams](streams.md#claiming-entries).
+* **Returns:** `[next-cursor, claimed entries (IDs with JUSTID), deleted IDs]`. A cursor of `0-0` means the scan is complete.
+* **Example:** `XAUTOCLAIM orders shipping w2 60000 0`
+
 ### `XINFO GROUPS key`
 * **Returns:** One entry per group, as `name`, `consumers`, `pending`, `last-delivered-id`, `entries-read` and `lag` with their values. `entries-read` and `lag` are always `(nil)`.
 * **Example:** `XINFO GROUPS orders`
