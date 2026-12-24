@@ -119,7 +119,9 @@ While waiting for a large reply, `read_reply` does not decode again until the by
 
 ## How many keys the store keeps (`KedisStore`, `lru_maxsize`)
 
-The server keeps at most **1,024 keys**. That is the default of `lru_maxsize`; the server has no flag for it (the interactive local mode uses 1,024 too), so it can be changed only by building the store yourself. A write that adds a 1,025th key deletes the least recently used key and writes the deletion to the AOF as a `DEL`. A read counts as a use; overwriting a key that exists never evicts. Past the cap the store holds exactly 1,024 keys, and it cannot be told to keep more or to refuse the write instead.
+The server keeps at most **1,024 keys**. That is the default of `lru_maxsize`; the server has no flag for it (the interactive local mode uses 1,024 too), so it can be changed only by building the store yourself. A write that adds a 1,025th key deletes the least recently used key and writes the deletion to the AOF as a `DEL`. A read counts as a use. The store cannot be told to keep more keys or to refuse the write instead.
+
+Loading data never evicts. A snapshot load, a full sync on a follower or an AOF replay keeps every key it is given, even above the cap (a snapshot written by a store with a larger cap, for example). The next write that adds or changes a value then deletes the least recently used keys, all at once, until 1,024 remain, and logs a `DEL` for each. Reads are not saved to disk, so after a load "least recently used" goes by the order the keys were loaded.
 
 A follower applies the same cap to the writes it is sent, but it is not sent reads, so it does not know which keys the master has been reading. Once the master holds more than 1,024 keys and has served reads, a master and its followers can evict different keys, and their data differs from then on.
 

@@ -217,8 +217,11 @@ class KedisStore:
 
         if hasattr(self, "_lru_clear"):
             self._lru_clear()
-            for k in self._data.keys():
-                self._touch_write(k)
+            # Restoring keeps every key, even above the cap: nothing is dropped
+            # just by loading. The next write trims (see _touch_write).
+            for k in self._data:
+                self._bump_version(k)
+                self._lru_tracker[k] = None
 
     def set_appendfsync(self, mode: str) -> str:
         """
@@ -376,6 +379,11 @@ class KedisStore:
             self._lru_tracker.move_to_end(key)
         else:
             self._lru_tracker[key] = None
+
+        # AOF replay never evicts: the log already holds a DEL for every real
+        # eviction, and replay, which sees no reads, would pick other victims.
+        if getattr(self, "_is_recovering", False):
+            return
 
         # RUTHLESS OOM PREVENTION
         while len(self._lru_tracker) > self._lru_maxsize:

@@ -2,6 +2,10 @@
 
 ## 0.4.0 — unreleased
 
+### Fixed
+- Loading a snapshot with more keys than the 1,024-key cap no longer fails partway through, leaving keys out. All keys are loaded, and the next write trims to the cap.
+- AOF replay no longer evicts keys. It does not see reads, so it could delete keys the server had kept, in addition to the ones it really evicted: data was lost on restart once the cap had been reached.
+
 ### Added
 - `XCLAIM` takes over another consumer's pending entries, with `IDLE`, `TIME`, `RETRYCOUNT`, `FORCE`, `JUSTID` and `LASTID`. It is logged and replicated as the same resolved records as the other group commands. An ID given twice is claimed once.
 - `XAUTOCLAIM` scans the pending list from a cursor and takes over entries idle long enough, with `COUNT` (default 100, at most 10,000) and `JUSTID`. Pending entries that were deleted from the stream are dropped and reported.
