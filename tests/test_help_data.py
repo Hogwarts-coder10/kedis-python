@@ -163,10 +163,10 @@ class TestNotesArePinned:
         run(h, "XADD s * a 1")
         assert str(run(h, "XGROUP CREATE s g $ ENTRIESREAD 1")).startswith("-ERR")
 
-    def test_xinfo_has_no_stream_subcommand_and_lag_is_nil(self, h):
+    def test_xinfo_stream_has_no_full_form_and_lag_is_nil(self, h):
         run(h, "XADD s * a 1")
         run(h, "XGROUP CREATE s g 0")
-        assert str(run(h, "XINFO STREAM s")).startswith("-ERR")
+        assert str(run(h, "XINFO STREAM s FULL")).startswith("-ERR")
         assert "nil" in help_data.COMMANDS["XINFO"].notes[0]
 
     def test_publish_no_longer_carries_a_known_issue_note(self):

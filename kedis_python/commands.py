@@ -1125,7 +1125,7 @@ class CommandHandler:
         return self._guarded(run)
 
     def _handle_xinfo(self, tokens: list[str]):
-        """XINFO GROUPS key | XINFO CONSUMERS key group"""
+        """XINFO STREAM key | XINFO GROUPS key | XINFO CONSUMERS key group"""
         if len(tokens) < 3:
             return "-ERR wrong number of arguments for 'xinfo' command"
         sub = tokens[1].upper()
@@ -1156,13 +1156,31 @@ class CommandHandler:
                 )
             ]
 
+        def stream():
+            length, last_id, added, group_count, first, last = self.store.xinfo_stream(
+                tokens[2]
+            )
+            return [
+                "length", length,
+                "last-generated-id", BulkString(last_id),
+                "entries-added", added,
+                "recorded-first-entry-id", BulkString(first[0] if first else "0-0"),
+                "groups", group_count,
+                "first-entry", self._format_entries([first])[0] if first else None,
+                "last-entry", self._format_entries([last])[0] if last else None,
+            ]  # fmt: skip
+
+        if sub == "STREAM" and len(tokens) == 3:
+            return self._guarded(stream)
+        if sub == "STREAM" and tokens[3].upper() == "FULL":
+            return "-ERR XINFO STREAM FULL is not supported"
         if sub == "GROUPS" and len(tokens) == 3:
             return self._guarded(groups)
         if sub == "CONSUMERS" and len(tokens) == 4:
             return self._guarded(consumers)
-        if sub in ("GROUPS", "CONSUMERS"):
+        if sub in ("STREAM", "GROUPS", "CONSUMERS"):
             return "-ERR wrong number of arguments for 'xinfo' command"
-        return f"-ERR unknown subcommand '{tokens[1]}' for 'xinfo' command (supported: GROUPS, CONSUMERS)"
+        return f"-ERR unknown subcommand '{tokens[1]}' for 'xinfo' command (supported: STREAM, GROUPS, CONSUMERS)"
 
     def _handle_xgapply(self, tokens: list[str]):
         """Internal: XGAPPLY KIND key args... applies one resolved group

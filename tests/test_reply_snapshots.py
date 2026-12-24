@@ -109,7 +109,7 @@ AUDITED = {
     "XREVRANGE": [["st", "+", "-"]],
     "XREAD": [["STREAMS", "st", "0"]],
     "XREADGROUP": [["GROUP", "grp", "c2", "COUNT", "5", "STREAMS", "st", ">"]],
-    "XINFO": [["GROUPS", "st"], ["CONSUMERS", "st", "grp"]],
+    "XINFO": [["STREAM", "st"], ["GROUPS", "st"], ["CONSUMERS", "st", "grp"]],
     "XCLAIM": [["st", "grp", "c2", "0", "1-1"], ["st", "grp", "c2", "0", "1-1", "JUSTID"]],
     "XAUTOCLAIM": [["st", "grp", "c2", "0", "0"], ["st", "grp", "c2", "0", "0", "JUSTID"]],
     "XPENDING": [["st", "grp"], ["st", "grp", "-", "+", "10"]],

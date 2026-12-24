@@ -1918,6 +1918,26 @@ class KedisStore:
                 break
         return out
 
+    def xinfo_stream(self, key) -> tuple:
+        """(length, last_id, entries_added, groups, first, last), where first
+        and last are (id, fields), or None when the stream is empty."""
+        stream = self._stream_or_none(key)
+        if stream is None:
+            raise StreamError("ERR no such key")
+        first = last = None
+        if len(stream):
+            first_id, last_id = stream.first_id, stream.final_id
+            first = (format_id(first_id), stream.entry_fields(first_id))
+            last = (format_id(last_id), stream.entry_fields(last_id))
+        return (
+            len(stream),
+            format_id(stream.last_id),
+            stream.entries_added,
+            len(stream.groups),
+            first,
+            last,
+        )
+
     def xinfo_groups(self, key) -> list:
         """[(name, consumers, pending, last_delivered_id), ...] sorted by name."""
         stream = self._stream_or_none(key)

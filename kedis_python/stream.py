@@ -196,6 +196,11 @@ class Stream:
     def first_id(self):
         return self._ids[0] if self._ids else None
 
+    @property
+    def final_id(self):
+        """ID of the newest entry still present (last_id may have been deleted)."""
+        return self._ids[-1] if self._ids else None
+
     # ------------------------------------------------------------------
     # Writes
     # ------------------------------------------------------------------

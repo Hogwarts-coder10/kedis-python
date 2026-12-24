@@ -128,6 +128,17 @@ A pending entry that has been `XDEL`ed or trimmed is dropped from the PEL and le
 
 `COUNT` (default 100) limits how many entries one call claims or drops as deleted, and a call examines at most 10 times that many, so a reply can be empty while the cursor is not yet `0-0`. Unlike Redis, `COUNT` above 10,000 is treated as 10,000.
 
+`XINFO STREAM key` summarises the stream itself:
+
+| Field | Meaning |
+| :-- | :-- |
+| `length` | Entries in the stream now. |
+| `last-generated-id` | The highest ID used so far, even if that entry is gone. |
+| `entries-added` | Entries ever added. |
+| `recorded-first-entry-id` | ID of the oldest entry, or `0-0` if the stream is empty. |
+| `groups` | Number of consumer groups. |
+| `first-entry`, `last-entry` | The oldest and newest entries, or `(nil)` if empty. |
+
 `XINFO GROUPS key` and `XINFO CONSUMERS key group` describe groups and consumers (below). `XGROUP DELCONSUMER` removes a consumer and **drops its pending entries**, returning how many it had; `XGROUP DESTROY` removes the whole group.
 
 ```
@@ -176,7 +187,7 @@ Streams are logged and replicated as **fully resolved records**: every ID, times
 
 ## 🚧 Known Limits
 
-* **`XINFO STREAM` is not implemented**, only `XINFO GROUPS` and `XINFO CONSUMERS`.
+* **`XINFO STREAM` has no `FULL` form**, and omits Redis's `radix-tree-keys`, `radix-tree-nodes` and `max-deleted-entry-id` fields.
 * **`ENTRIESREAD` is rejected**, and `entries-read` and `lag` in `XINFO GROUPS` are always `(nil)`.
 * **Names:** group and consumer names must be printable ASCII with no spaces, because they are written to the whitespace-separated AOF. Stream *field and value text* has no such limit.
 * **Exact trimming only** (see above).

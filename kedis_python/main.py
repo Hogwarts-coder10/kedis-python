@@ -573,7 +573,7 @@ class KedisClient:
                     "  [green]XPENDING[/green] key group     : Entries delivered but not yet acknowledged\n"
                     "  [green]XCLAIM[/green] key group consumer min-idle id... : Take over pending entries\n"
                     "  [green]XAUTOCLAIM[/green] key group consumer min-idle start : Scan and take over idle entries\n"
-                    "  [green]XINFO[/green] GROUPS|CONSUMERS key \\[group] : Group and consumer details\n\n"
+                    "  [green]XINFO[/green] STREAM|GROUPS|CONSUMERS key \\[group] : Stream, group and consumer details\n\n"
                     "[bold cyan]Transactions (Optimistic Locking)[/bold cyan]\n"
                     "  [green]MULTI / EXEC / DISCARD[/green] : Queue commands, run them together, or throw them away\n"
                     "  [green]WATCH / UNWATCH[/green] key... : Abort EXEC if a watched key changed\n\n"

@@ -409,6 +409,10 @@ Scans the pending list from `start` and claims entries idle for at least `min-id
 * **Returns:** `[next-cursor, claimed entries (IDs with JUSTID), deleted IDs]`. A cursor of `0-0` means the scan is complete.
 * **Example:** `XAUTOCLAIM orders shipping w2 60000 0`
 
+### `XINFO STREAM key`
+* **Returns:** `length`, `last-generated-id`, `entries-added`, `recorded-first-entry-id`, `groups` (the number of groups), `first-entry` and `last-entry` with their values. The `FULL` form is not supported.
+* **Example:** `XINFO STREAM orders`
+
 ### `XINFO GROUPS key`
 * **Returns:** One entry per group, as `name`, `consumers`, `pending`, `last-delivered-id`, `entries-read` and `lag` with their values. `entries-read` and `lag` are always `(nil)`.
 * **Example:** `XINFO GROUPS orders`

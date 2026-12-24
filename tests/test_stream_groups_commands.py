@@ -281,7 +281,7 @@ class TestAckPendingInfo:
         assert run(h, "XINFO GROUPS").startswith("-ERR wrong number of arguments")
         assert run(h, "XINFO CONSUMERS s").startswith("-ERR wrong number of arguments")
         assert run(h, "XINFO GROUPS s extra").startswith("-ERR wrong number of arguments")
-        assert "unknown subcommand" in run(h, "XINFO STREAM s")
+        assert "unknown subcommand" in run(h, "XINFO NOPE s")
 
 
 class TestRegistration:

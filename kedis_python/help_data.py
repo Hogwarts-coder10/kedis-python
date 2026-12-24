@@ -410,14 +410,14 @@ _ENTRIES = [
         ],
     ),
     _c(
-        "XINFO", "XINFO GROUPS key",
+        "XINFO", "XINFO STREAM key",
         "Describe a stream's groups and consumers",
         "GROUPS lists each group's name, consumers, pending count and last-delivered ID. "
         "CONSUMERS lists each consumer's name, pending count and idle time in milliseconds.",
         "one entry per group or consumer, as name/value pairs",
-        ["XINFO GROUPS orders", "XINFO CONSUMERS orders shipping"],
-        variants=["XINFO CONSUMERS key group"],
-        notes=["entries-read and lag are always (nil). XINFO STREAM is not implemented."],
+        ["XINFO STREAM orders", "XINFO GROUPS orders", "XINFO CONSUMERS orders shipping"],
+        variants=["XINFO GROUPS key", "XINFO CONSUMERS key group"],
+        notes=["entries-read and lag are always (nil). XINFO STREAM has no FULL form."],
     ),
     # ----------------------------------------------------------- transactions
     _c(
