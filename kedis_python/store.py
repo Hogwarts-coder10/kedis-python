@@ -88,10 +88,6 @@ class KedisStore:
         self._hk_last_run = 0.0
         self._hk_last_ms = 0.0
 
-        # 🚀 Issue 9 FIX: Cold Boot SnapShot recovery
-        # Pulls the heavy data into RAM before the network even turns on
-        self._load_snapshot()
-
         self._is_recovering = True
 
         self.aof_filename = aof_filename
@@ -100,10 +96,24 @@ class KedisStore:
         self.appendfsync = appendfsync
         self._shutdown_flag = False
 
-        self.recover_from_aof()
+        replayed = self.recover_from_aof()
 
         self._is_recovering = False
+
+        # The AOF holds the whole history, so it alone is replayed. The snapshot
+        # is the fallback for when there is no log. Using both applied every
+        # write made before a SAVE a second time.
+        if replayed:
+            self._keep_old_snapshot()
+        else:
+            self._load_snapshot()
+
         self.aof_file = open(self.aof_filename, "ab")
+
+        # Booted from the snapshot: write it into the log, or the next boot
+        # would replay only what came after and lose the rest.
+        if not replayed and self._data and not self.compact_aof():
+            raise RuntimeError("could not write the snapshot's data to the AOF")
 
         # SLOWLOG TELEMETRY ENGINE
         self.slowlog_slower_than = (
@@ -644,6 +654,8 @@ class KedisStore:
         try:
             # 🚀 FIX: Use the extracted snapshot state method
             safe_state = self.get_snapshot_state()
+            # Written by a version that keeps the AOF complete (see _keep_old_snapshot).
+            safe_state["aof_complete"] = True
 
             # 1. Write to a temporary file first
             with open(temp_file, "w") as f:
@@ -716,14 +728,17 @@ class KedisStore:
             f.flush()
             os.fsync(f.fileno())
 
-    def recover_from_aof(self):
+    def recover_from_aof(self) -> int:
+        """Replays the log. Returns how many records it held."""
         if not os.path.exists(self.aof_filename):
-            return
+            return 0
 
+        replayed = 0
         with self._aof_records() as records:
             for tokens in records:
                 if not tokens:
                     continue
+                replayed += 1
                 cmd = tokens[0].upper()
 
                 if cmd == "SET" and len(tokens) >= 3:
@@ -925,6 +940,7 @@ class KedisStore:
                         stream.last_id = last_id
                         stream.entries_added = added
                         self._touch_write(tokens[1])
+        return replayed
 
     def compact_aof(self):
         """Compacts the AOF size down to only active and living keys"""
@@ -935,6 +951,10 @@ class KedisStore:
 
                 def emit(*tokens):
                     f.write(aof.encode_record(tokens))
+
+                # "Start from nothing": a compacted log is never empty, so an
+                # empty store cannot be refilled from an old snapshot.
+                emit("FLUSHALL")
 
                 for key, value in self._data.items():
                     if isinstance(value, deque):
@@ -991,6 +1011,9 @@ class KedisStore:
                     if exp_time > time.time():
                         emit("EXPIREAT", key, exp_time)
 
+                f.flush()
+                os.fsync(f.fileno())
+
             if os.name == "nt":
                 if hasattr(self, "aof_file") and not self.aof_file.closed:
                     self.aof_file.close()
@@ -1010,6 +1033,25 @@ class KedisStore:
                 os.remove(temp_file)
             print(f"Compaction failed: {e}")
             return False
+
+    def _keep_old_snapshot(self):
+        """Before 0.4.0 the log could be partial (after a follower's full sync, or
+        a boot from a snapshot alone), with the rest only in the snapshot. Such a
+        snapshot is no longer loaded, so copy it where a SAVE won't overwrite it."""
+        main_file, kept = "kedis.snapshot", "kedis.snapshot.pre-0.4"
+        if not os.path.exists(main_file) or os.path.exists(kept):
+            return
+        try:
+            with open(main_file, "r") as f:
+                if json.load(f).get("aof_complete"):
+                    return
+        except (OSError, ValueError, AttributeError):
+            pass  # unreadable: keep a copy all the same
+        shutil.copyfile(main_file, kept)
+        print(
+            f"NOTICE: started from the AOF alone. {main_file} is from an older "
+            f"version and was not loaded; a copy is in {kept}."
+        )
 
     def _load_snapshot(self):
         """

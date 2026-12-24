@@ -25,6 +25,14 @@ Kedis allows administrators to tune the I/O Drivetrain based on their specific n
 * **`appendfsync everysec` (Maximum Throughput):** 
   The engine pools the logs in memory and hands them off to the background thread to be bulk-flushed to the SSD exactly once per second. This is the default setting and massively boosts Transactions Per Second (TPS) while only risking a maximum of 1 second of data loss.
 
+## What a restart loads
+
+The AOF holds the whole history, so when it has any records it alone is replayed. The snapshot written by `SAVE` is loaded only when the AOF is missing, empty or unreadable from its first record; its data is then written straight into a new AOF. To restore from a snapshot on purpose, stop the server, move the AOF away and start it again.
+
+So that the AOF stays complete, a follower rewrites its AOF after each full sync, and a compacted AOF starts with `FLUSHALL`.
+
+**Upgrading from 0.3.x.** Older versions could leave an AOF that lacked data held only in the snapshot (after a follower's full sync, or a start from a snapshot with no AOF). On the first start, if `kedis.snapshot` was written by an older version and an AOF exists, the snapshot is copied to `kedis.snapshot.pre-0.4` and a notice is printed. If keys are missing, stop the server, move the AOF away, copy that file back to `kedis.snapshot` and start again. Writes made after the snapshot are then not loaded.
+
 ## Log Compaction (`COMPACT`)
 
 Because AOF logs every single mutation, a counter that changes from 1 to 100 will generate 100 lines in the log file, even though the final state is just `100`. 

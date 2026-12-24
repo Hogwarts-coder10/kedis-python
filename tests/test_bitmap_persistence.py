@@ -170,7 +170,7 @@ class TestCompaction:
         records = aof_records()
         # One record that carries the value exactly, however many newlines,
         # spaces or control characters the bitmap holds.
-        assert records == [["SET", "bm", live]]
+        assert records == [["FLUSHALL"], ["SET", "bm", live]]
 
     def test_plain_ascii_strings_stay_readable(self, workdir):
         s = open_store()

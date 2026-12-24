@@ -702,6 +702,9 @@ async def init_replication_stream(host: str, port: int):
 
         # Restore using the custom loader, which rebuilds the SkipLists.
         global_store.restore_snapshot_state(parsed_data)
+        # The old log describes the data just replaced, so rewrite it.
+        if not global_store.compact_aof():
+            raise ReplicationError("could not rewrite the AOF after the full sync")
         console.print(
             f"[bold green]💾 [REPLICATION] Cold Boot Successful! Restored {len(global_store._data)} keys from Leader.[/bold green]"
         )
