@@ -1,6 +1,8 @@
 # Changelog
 
-## 0.4.0 — unreleased
+## 0.4.0 — 2026-12-24
+
+Stream consumer groups can now hand work over between consumers, and several ways of losing or duplicating data on restart are fixed. KESP fragmentation is deferred to a later release.
 
 ### Removed
 - `kedis_python/kesp_cli.py`, an old standalone client that cut off replies over 4 KB (use `kedis-cli`), and with it the `pyfiglet` dependency.

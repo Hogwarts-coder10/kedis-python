@@ -60,46 +60,31 @@ def release():
     return load(WORKFLOWS / "release.yml")
 
 
-def test_release_runs_on_a_published_release_or_by_hand(release):
-    assert set(triggers(release)) == {"release", "workflow_dispatch"}
-    assert triggers(release)["release"] == {"types": ["published"]}
+def test_release_runs_only_on_a_version_tag(release):
+    assert triggers(release) == {"push": {"tags": ["v*"]}}
 
 
 def test_release_gives_no_permission_by_default(release):
     assert release["permissions"] == {}
 
 
-def test_only_the_publish_jobs_may_mint_a_token(release):
+def test_only_the_publish_job_may_mint_a_token(release):
     jobs = release["jobs"]
-    assert set(jobs) == {"build", "publish-testpypi", "publish-pypi"}
+    assert set(jobs) == {"build", "publish-pypi"}
     assert jobs["build"]["permissions"] == {"contents": "read"}
-    for name in ("publish-testpypi", "publish-pypi"):
-        assert jobs[name]["permissions"] == {"id-token": "write"}  # and nothing else
-        assert jobs[name]["needs"] == "build"
-
-
-def test_each_publish_job_has_its_own_environment_and_trigger(release):
-    jobs = release["jobs"]
+    assert jobs["publish-pypi"]["permissions"] == {"id-token": "write"}  # and nothing else
+    assert jobs["publish-pypi"]["needs"] == "build"
     assert jobs["publish-pypi"]["environment"]["name"] == "pypi"
-    assert jobs["publish-pypi"]["if"] == "github.event_name == 'release'"
-    assert jobs["publish-testpypi"]["environment"]["name"] == "testpypi"
-    assert jobs["publish-testpypi"]["if"] == "github.event_name == 'workflow_dispatch'"
 
 
-def test_the_publish_jobs_only_fetch_the_built_files_and_publish_them(release):
-    for name in ("publish-testpypi", "publish-pypi"):
-        steps = release["jobs"][name]["steps"]
-        assert not [s for s in steps if "run" in s]  # no code of ours runs with the token
-        assert len(steps) == 2 and steps[0]["uses"].startswith("actions/download-artifact@")
-        publish = steps[1]
-        assert publish["uses"].startswith("pypa/gh-action-pypi-publish@")
-        assert publish["with"]["attestations"] is True
-        assert not {"username", "password", "user"} & set(publish["with"])  # Trusted Publishing only
-
-
-def test_testpypi_uploads_to_testpypi_and_pypi_to_pypi(release):
-    assert release["jobs"]["publish-testpypi"]["steps"][1]["with"]["repository-url"] == "https://test.pypi.org/legacy/"
-    assert "repository-url" not in release["jobs"]["publish-pypi"]["steps"][1]["with"]
+def test_the_publish_job_only_fetches_the_built_files_and_publishes_them(release):
+    steps = release["jobs"]["publish-pypi"]["steps"]
+    assert not [s for s in steps if "run" in s]  # no code of ours runs with the token
+    assert len(steps) == 2 and steps[0]["uses"].startswith("actions/download-artifact@")
+    publish = steps[1]
+    assert publish["uses"].startswith("pypa/gh-action-pypi-publish@")
+    assert publish["with"]["attestations"] is True
+    assert not {"username", "password", "user", "repository-url"} & set(publish["with"])
 
 
 def test_every_action_in_release_is_pinned_to_a_commit(release):
@@ -113,8 +98,8 @@ def test_every_action_in_release_is_pinned_to_a_commit(release):
 def test_the_build_checks_the_tag_against_the_version_and_does_not_keep_credentials(release):
     steps = release["jobs"]["build"]["steps"]
     guard = next(s for s in steps if s.get("name", "").startswith("The release tag"))
-    assert guard["if"] == "github.event_name == 'release'"
-    assert "tomllib" in guard["run"] and "github.event.release.tag_name" in guard["env"]["TAG"]
+    assert "if" not in guard
+    assert "tomllib" in guard["run"] and "github.ref_name" in guard["env"]["TAG"]
     checkout = next(s for s in steps if s.get("uses", "").startswith("actions/checkout@"))
     assert checkout["with"]["persist-credentials"] is False
     assert steps[-1]["uses"].startswith("actions/upload-artifact@") and steps[-1]["with"]["name"] == "release-dists"
