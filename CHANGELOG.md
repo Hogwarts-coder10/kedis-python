@@ -2,6 +2,9 @@
 
 ## 0.4.0 — unreleased
 
+### Removed
+- `kedis_python/kesp_cli.py`, an old standalone client that cut off replies over 4 KB (use `kedis-cli`), and with it the `pyfiglet` dependency.
+
 ### Fixed
 - Restarting after `SAVE` no longer applies earlier writes twice (lists gained duplicate items). A restart now replays the AOF alone, and loads the snapshot only when there is no AOF. Upgrading: an older snapshot that is not loaded is copied to `kedis.snapshot.pre-0.4`; see `docs/persistence.md`.
 - A follower's AOF is rewritten after a full sync, so restarting it no longer mixes in the data it held before.
