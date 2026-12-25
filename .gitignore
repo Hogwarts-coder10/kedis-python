@@ -41,7 +41,7 @@ Thumbs.db
 dump.json
 kedis.aof
 kedis.snapshot
-
+kedis.snapshot.pre-*
 # library files
 *.so
 

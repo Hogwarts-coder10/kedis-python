@@ -1198,10 +1198,14 @@ class CommandHandler:
         """The commands a master forwards to replicas for one executed write.
         Group commands forward the resolved records they produced (wrapped in
         XGAPPLY), never the raw command: a replica re-running XREADGROUP
-        would choose its own entries and timestamps."""
+        would choose its own entries and timestamps.
+
+        A ["DEL", key] record is a key this command pushed out of the store. It
+        is sent as it is, after the command that caused it."""
         if tokens and tokens[0].upper() in self.GROUP_COMMANDS:
-            return [["XGAPPLY", *record] for record in records]
-        return [self.replication_tokens(tokens, response)]
+            return [r if r[0] == "DEL" else ["XGAPPLY", *r] for r in records]
+        evicted = [r for r in records if r[0] == "DEL"]
+        return [self.replication_tokens(tokens, response), *evicted]
 
     def run_housekeeping(self) -> dict:
         """Entry point for the background task: one pass under the engine lock."""

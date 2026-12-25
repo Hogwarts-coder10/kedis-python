@@ -65,6 +65,11 @@ class KedisStore:
         # executed. The command layer drains them (under the engine lock) so
         # the server can forward exactly these records to replicas.
         self._group_outbox: list = []
+        # Evictions are recorded there too, as ["DEL", key], for followers.
+
+        # True on a follower whose leader sends a DEL for each key it evicts.
+        # Followers are sent no reads, so they must not choose for themselves.
+        self.leader_evicts = False
 
         # ---------------------------------------------------------
         # TRUE LRU SURVIVAL TRACKER
@@ -179,6 +184,7 @@ class KedisStore:
 
         return {
             "data": serializable_data,
+            "sends_evictions": True,  # read by a follower (see leader_evicts)
             "expires": dict(getattr(self, "_expires", {})),
         }
 
@@ -392,7 +398,8 @@ class KedisStore:
 
         # AOF replay never evicts: the log already holds a DEL for every real
         # eviction, and replay, which sees no reads, would pick other victims.
-        if getattr(self, "_is_recovering", False):
+        # A follower leaves eviction to its leader, for the same reason.
+        if getattr(self, "_is_recovering", False) or self.leader_evicts:
             return
 
         # RUTHLESS OOM PREVENTION
@@ -404,6 +411,7 @@ class KedisStore:
                 del self._data[oldest_key]
                 self._expires.pop(oldest_key, None)
                 self._log_operation("DEL", oldest_key)
+                self._group_outbox.append(["DEL", oldest_key])
                 if self.debug_mode:
                     print(f"⚠️ [OOM PREVENTION] Evicted '{oldest_key}' to free up RAM.")
 

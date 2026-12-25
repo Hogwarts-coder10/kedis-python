@@ -645,6 +645,7 @@ def start_replication(host: str, port: int):
 def stop_replication() -> None:
     """Stops following the current leader, if there is one (its socket is closed)."""
     global replication_task
+    global_store.leader_evicts = False  # until a new leader's snapshot says so
     if replication_task is not None and not replication_task.done():
         replication_task.cancel()
     replication_task = None
@@ -702,6 +703,8 @@ async def init_replication_stream(host: str, port: int):
 
         # Restore using the custom loader, which rebuilds the SkipLists.
         global_store.restore_snapshot_state(parsed_data)
+        # A leader older than 0.4.1 sends no eviction DELs: keep evicting here.
+        global_store.leader_evicts = parsed_data.get("sends_evictions") is True
         # The old log describes the data just replaced, so rewrite it.
         if not global_store.compact_aof():
             raise ReplicationError("could not rewrite the AOF after the full sync")
@@ -763,6 +766,7 @@ async def init_replication_stream(host: str, port: int):
     except Exception as e:
         console.print(f"[bold red]❌ [REPLICATION] Sync Engine crashed: {e}[/bold red]")
         server_role = "master"  # Fall back to master role if cluster drivetrain breaks
+        global_store.leader_evicts = False
     finally:
         if writer is not None:
             writer.close()  # also when cancelled: don't leave the leader's socket open

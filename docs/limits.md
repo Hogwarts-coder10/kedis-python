@@ -123,7 +123,7 @@ The server keeps at most **1,024 keys**. That is the default of `lru_maxsize`; t
 
 Loading data never evicts. A snapshot load, a full sync on a follower or an AOF replay keeps every key it is given, even above the cap (a snapshot written by a store with a larger cap, for example). The next write that adds or changes a value then deletes the least recently used keys, all at once, until 1,024 remain, and logs a `DEL` for each. Reads are not saved to disk, so after a load "least recently used" goes by the order the keys were loaded.
 
-A follower applies the same cap to the writes it is sent, but it is not sent reads, so it does not know which keys the master has been reading. Once the master holds more than 1,024 keys and has served reads, a master and its followers can evict different keys, and their data differs from then on.
+Only a leader evicts. It sends its followers a `DEL` for each key it removes, straight after the write that caused it, and a follower does not evict on its own, because it is not sent reads and would choose differently. A follower promoted with `REPLICAOF NO ONE` evicts again. Upgrade order does not matter, but both ends need 0.4.1: a 0.4.1 follower of an older leader evicts for itself, as before, and an older follower of a 0.4.1 leader still evicts for itself as well, so their data can differ.
 
 ## Not covered yet
 

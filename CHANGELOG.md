@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.1 — 2026-12-25
+
+### Fixed
+- A leader and its followers no longer evict different keys above the 1,024-key cap. Only the leader evicts, and it sends followers a `DEL` for each key. Upgrade both ends to get this: with either one older, a follower evicts for itself as before.
+
 ## 0.4.0 — 2026-12-24
 
 Stream consumer groups can now hand work over between consumers, and several ways of losing or duplicating data on restart are fixed. KESP fragmentation is deferred to a later release.
