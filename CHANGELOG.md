@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.0 — unreleased
+
+### Added
+- Hash commands `HDEL`, `HLEN`, `HEXISTS`, `HMGET`, `HKEYS`, `HVALS` and `HINCRBY`.
+
 ## 0.4.1 — 2026-12-25
 
 ### Fixed

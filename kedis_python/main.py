@@ -106,6 +106,13 @@ class KedisClient:
                 "HSET",
                 "HGET",
                 "HGETALL",
+                "HDEL",
+                "HLEN",
+                "HEXISTS",
+                "HMGET",
+                "HKEYS",
+                "HVALS",
+                "HINCRBY",
                 "ZADD",
                 "ZRANGE",
                 "KEYS",
@@ -545,7 +552,14 @@ class KedisClient:
                     "[bold cyan]Hash Commands (Telemetry)[/bold cyan]\n"
                     "  [green]HSET[/green] key field val   : Set a hash field\n"
                     "  [green]HGET[/green] key field       : Get a hash field\n"
-                    "  [green]HGETALL[/green] key          : Get the full dossier\n\n"
+                    "  [green]HGETALL[/green] key          : Get the full dossier\n"
+                    "  [green]HDEL[/green] key field...           : Delete fields\n"
+                    "  [green]HLEN[/green] key                    : Count fields\n"
+                    "  [green]HEXISTS[/green] key field              : Is the field there?\n"
+                    "  [green]HMGET[/green] key field...           : Get several fields\n"
+                    "  [green]HKEYS[/green] key                    : All field names\n"
+                    "  [green]HVALS[/green] key                    : All values\n"
+                    "  [green]HINCRBY[/green] key field n            : Add to a number field\n\n"
                     "[bold cyan]Sorted Set Commands (Leaderboard)[/bold cyan]\n"
                     "  [green]ZADD[/green] key score val     : Add scored members\n"
                     "  [green]ZRANGE[/green] key start stop  : Get the sorted leaderboard\n\n"
@@ -731,7 +745,7 @@ class KedisClient:
             else:
                 UI.render_type_sensor(response_text, raw_input)
 
-        elif cmd in ["HGETALL", "LRANGE", "SMEMBERS", "KEYS", "ZRANGE"]:
+        elif cmd in ["HGETALL", "HMGET", "HKEYS", "HVALS", "LRANGE", "SMEMBERS", "KEYS", "ZRANGE"]:
             if (
                 "error" in response_text.lower()
                 or "wrongtype" in response_text.lower()

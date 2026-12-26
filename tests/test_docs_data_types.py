@@ -21,7 +21,7 @@ DOCS = Path(__file__).resolve().parent.parent / "docs" / "commands.md"
 FAMILIES = {
     "lists": ["LPUSH", "RPUSH", "LPOP", "RPOP", "LRANGE"],
     "sets": ["SADD", "SREM", "SMEMBERS"],
-    "hashes": ["HSET", "HGET", "HGETALL"],
+    "hashes": ["HSET", "HGET", "HGETALL", "HDEL", "HLEN", "HEXISTS", "HMGET", "HKEYS", "HVALS", "HINCRBY"],
     "sorted sets": ["ZADD", "ZRANGE"],
     "bitmaps": ["SETBIT", "GETBIT", "BITCOUNT", "BITOP"],
     "hyperloglog": ["PFADD", "PFCOUNT", "PFMERGE"],

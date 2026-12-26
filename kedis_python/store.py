@@ -5,6 +5,7 @@ import json
 import math
 import mmap
 import os
+import re
 import shutil
 import sys
 import threading
@@ -45,6 +46,18 @@ AOF_CHUNK = 1000
 
 
 _NOT_TYPED = object()  # see KedisStore._restore_typed
+
+INT64_MIN, INT64_MAX = -(2**63), 2**63 - 1
+
+
+def parse_int64(text: str) -> Optional[int]:
+    """A signed 64-bit integer written plainly (no spaces, "+" or leading zeros),
+    or None. int() alone also accepts " 1", "+1" and "1_000"."""
+    if len(text) > 20 or not re.fullmatch(r"0|-?[1-9][0-9]*", text):
+        return None
+    number = int(text)
+    return number if INT64_MIN <= number <= INT64_MAX else None
+
 
 class KedisStore:
     def __init__(
@@ -812,6 +825,16 @@ class KedisStore:
                         if not self._data[key]:
                             del self._data[key]
                             self._lru_invalidate(key)
+                elif cmd == "HDEL" and len(tokens) >= 3:
+                    key = tokens[1]
+                    if isinstance(self._data.get(key), dict):
+                        for field in tokens[2:]:
+                            self._data[key].pop(field, None)
+                        self._touch_write(key)
+                        if not self._data[key]:
+                            del self._data[key]
+                            self._expires.pop(key, None)
+                            self._lru_invalidate(key)
                 elif cmd == "HSET" and len(tokens) >= 4:
                     key = tokens[1]
                     if key not in self._data:
@@ -1265,6 +1288,51 @@ class KedisStore:
                 "WRONGTYPE Operation against a key holding the wrong kind of value"
             )
         return self._data[key]
+
+    def _hash_at(self, key: str) -> Optional[dict]:
+        """The hash at `key`, or None if there is no such key."""
+        self._evict_if_expired(key)
+        value = self._data.get(key)
+        if value is not None and not isinstance(value, dict):
+            raise TypeError(
+                "WRONGTYPE Operation against a key holding the wrong kind of value"
+            )
+        return value
+
+    def hdel(self, key: str, *fields: str) -> int:
+        h = self._hash_at(key)
+        if h is None:
+            return 0
+        removed = [f for f in dict.fromkeys(fields) if f in h]
+        if not removed:
+            return 0
+        for field in removed:
+            del h[field]
+        self._log_operation("HDEL", key, *removed)
+        self._touch_write(key)
+        if not h:  # no empty hashes
+            del self._data[key]
+            self._expires.pop(key, None)
+            self._lru_invalidate(key)
+        return len(removed)
+
+    def hfields(self, key: str) -> dict:
+        """The hash at `key` for reading: empty if there is no such key."""
+        h = self._hash_at(key)
+        self._touch_read(key)
+        return {} if h is None else h
+
+    def hincrby(self, key: str, field: str, amount: int) -> int:
+        h = self._hash_at(key)
+        current = "0" if h is None else h.get(field, "0")
+        number = parse_int64(current)
+        if number is None:
+            raise ValueError("hash value is not an integer")
+        total = number + amount
+        if not INT64_MIN <= total <= INT64_MAX:
+            raise ValueError("increment or decrement would overflow")
+        self.hset(key, field, str(total))  # logged as the result, not the step
+        return total
 
     # ZSET OPERATIONS
     def zadd(self, key: str, score: float, member: str) -> int:

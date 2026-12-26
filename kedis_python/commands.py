@@ -6,6 +6,7 @@ from typing import Any
 from .parser import BulkString, KESPEncoder
 from .snapshot import encode_state, paused_gc
 from .store import KedisStore
+from .store import parse_int64
 from .stream import StreamError, parse_bound, parse_id
 
 
@@ -48,6 +49,13 @@ class CommandHandler:
             "HSET": self._handle_hset,
             "HGET": self._handle_hget,
             "HGETALL": self._handle_hgetall,
+            "HDEL": self._handle_hdel,
+            "HLEN": self._handle_hlen,
+            "HEXISTS": self._handle_hexists,
+            "HMGET": self._handle_hmget,
+            "HKEYS": self._handle_hkeys,
+            "HVALS": self._handle_hvals,
+            "HINCRBY": self._handle_hincrby,
             "ZADD": self._handle_zadd,
             "ZRANGE": self._handle_zrange,
             "TYPE": self._handle_type,
@@ -100,6 +108,8 @@ class CommandHandler:
             "SADD",
             "SREM",
             "HSET",
+            "HDEL",
+            "HINCRBY",
             "ZADD",
             "SETBIT",
             "BITOP",
@@ -453,6 +463,59 @@ class CommandHandler:
             return flat_list
         except TypeError as e:
             return f"-ERR {str(e)}"
+
+    def _hash_command(self, tokens, arity_ok: bool, run):
+        if not arity_ok:
+            return f"-ERR wrong number of arguments for '{tokens[0].lower()}' command"
+        try:
+            return run()
+        except (TypeError, ValueError) as e:
+            return f"-ERR {e}"
+
+    def _handle_hdel(self, tokens: list[str]):
+        return self._hash_command(
+            tokens, len(tokens) >= 3, lambda: self.store.hdel(tokens[1], *tokens[2:])
+        )
+
+    def _handle_hlen(self, tokens: list[str]):
+        return self._hash_command(
+            tokens, len(tokens) == 2, lambda: len(self.store.hfields(tokens[1]))
+        )
+
+    def _handle_hexists(self, tokens: list[str]):
+        return self._hash_command(
+            tokens,
+            len(tokens) == 3,
+            lambda: int(tokens[2] in self.store.hfields(tokens[1])),
+        )
+
+    def _handle_hmget(self, tokens: list[str]):
+        def run():
+            h = self.store.hfields(tokens[1])
+            return [self._data(h.get(field)) for field in tokens[2:]]
+
+        return self._hash_command(tokens, len(tokens) >= 3, run)
+
+    def _handle_hkeys(self, tokens: list[str]):
+        return self._hash_command(
+            tokens, len(tokens) == 2, lambda: list(self.store.hfields(tokens[1]))
+        )
+
+    def _handle_hvals(self, tokens: list[str]):
+        return self._hash_command(
+            tokens,
+            len(tokens) == 2,
+            lambda: list(self.store.hfields(tokens[1]).values()),
+        )
+
+    def _handle_hincrby(self, tokens: list[str]):
+        def run():
+            amount = parse_int64(tokens[3])
+            if amount is None:
+                raise ValueError("value is not an integer or out of range")
+            return self.store.hincrby(tokens[1], tokens[2], amount)
+
+        return self._hash_command(tokens, len(tokens) == 4, run)
 
     def _handle_zadd(self, tokens: list[str]):
         if len(tokens) < 4 or len(tokens) % 2 != 0:

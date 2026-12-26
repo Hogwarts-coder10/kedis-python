@@ -189,6 +189,43 @@ Returns every field and value.
 * **Returns:** A flat Array alternating field and value (`field1, value1, field2, value2, ...`), or an empty Array if the key doesn't exist.
 * **Example:** `HGETALL user`
 
+### `HDEL key field [field ...]`
+Delete fields from a hash. A hash with no fields left is removed.
+* **Returns:** (integer) how many fields were deleted.
+* **Example:** `HDEL user city`
+
+### `HLEN key`
+Count the fields of a hash. Counts fields.
+* **Returns:** (integer) the number of fields, 0 if the key doesn't exist.
+* **Example:** `HLEN user`
+
+### `HEXISTS key field`
+Check whether a hash has a field. Checks one field.
+* **Returns:** (integer) 1 if it exists, otherwise 0.
+* **Example:** `HEXISTS user name`
+
+### `HMGET key field [field ...]`
+Read several fields of a hash. Values come back in the order asked.
+* **Returns:** an array of values, (nil) for each missing field.
+* **Example:** `HMGET user name city`
+
+### `HKEYS key`
+List the field names of a hash. In the order first added.
+* **Returns:** an array of field names.
+* **Example:** `HKEYS user`
+
+### `HVALS key`
+List the values of a hash. In the order the fields were first added.
+* **Returns:** an array of values.
+* **Example:** `HVALS user`
+
+### `HINCRBY key field increment`
+Add to an integer field. A missing field counts as 0. Values are signed 64-bit integers.
+* **Returns:** (integer) the new value.
+* **Example:** `HINCRBY user visits 1`
+
+These seven reply `WRONGTYPE` for a key that is not a hash (`HGET` replies `(nil)` instead).
+
 ```
 > HSET user name karthik
 (integer) 1
@@ -204,8 +241,6 @@ Returns every field and value.
 3) city
 4) amaravati
 ```
-
-> **Not implemented yet:** `HDEL`, `HLEN`, `HEXISTS`, `HMGET`, `HKEYS`, `HVALS`, `HINCRBY`
 
 ---
 
