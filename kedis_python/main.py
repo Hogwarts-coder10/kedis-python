@@ -103,6 +103,12 @@ class KedisClient:
                 "SADD",
                 "SMEMBERS",
                 "SREM",
+                "SISMEMBER",
+                "SCARD",
+                "SINTER",
+                "SUNION",
+                "SDIFF",
+                "SPOP",
                 "HSET",
                 "HGET",
                 "HGETALL",
@@ -548,7 +554,13 @@ class KedisClient:
                     "[bold cyan]Set Commands (Unique)[/bold cyan]\n"
                     "  [green]SADD[/green] key val...      : Add unique members\n"
                     "  [green]SMEMBERS[/green] key         : View all members\n"
-                    "  [green]SREM[/green] key val...      : Remove members\n\n"
+                    "  [green]SREM[/green] key val...      : Remove members\n"
+                    "  [green]SISMEMBER[/green] key val          : Is it a member?\n"
+                    "  [green]SCARD[/green] key                  : Count members\n"
+                    "  [green]SINTER[/green] key...              : Members in every set\n"
+                    "  [green]SUNION[/green] key...              : Members in any set\n"
+                    "  [green]SDIFF[/green] key...               : In the first set only\n"
+                    "  [green]SPOP[/green] key [count]           : Remove random members\n\n"
                     "[bold cyan]Hash Commands (Telemetry)[/bold cyan]\n"
                     "  [green]HSET[/green] key field val   : Set a hash field\n"
                     "  [green]HGET[/green] key field       : Get a hash field\n"
@@ -745,7 +757,7 @@ class KedisClient:
             else:
                 UI.render_type_sensor(response_text, raw_input)
 
-        elif cmd in ["HGETALL", "HMGET", "HKEYS", "HVALS", "LRANGE", "SMEMBERS", "KEYS", "ZRANGE"]:
+        elif cmd in ["HGETALL", "HMGET", "HKEYS", "HVALS", "LRANGE", "SMEMBERS", "SINTER", "SUNION", "SDIFF", "KEYS", "ZRANGE"]:
             if (
                 "error" in response_text.lower()
                 or "wrongtype" in response_text.lower()

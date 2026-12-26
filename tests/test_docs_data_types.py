@@ -20,7 +20,7 @@ DOCS = Path(__file__).resolve().parent.parent / "docs" / "commands.md"
 
 FAMILIES = {
     "lists": ["LPUSH", "RPUSH", "LPOP", "RPOP", "LRANGE"],
-    "sets": ["SADD", "SREM", "SMEMBERS"],
+    "sets": ["SADD", "SREM", "SMEMBERS", "SISMEMBER", "SCARD", "SINTER", "SUNION", "SDIFF", "SPOP"],
     "hashes": ["HSET", "HGET", "HGETALL", "HDEL", "HLEN", "HEXISTS", "HMGET", "HKEYS", "HVALS", "HINCRBY"],
     "sorted sets": ["ZADD", "ZRANGE"],
     "bitmaps": ["SETBIT", "GETBIT", "BITCOUNT", "BITOP"],
@@ -58,7 +58,7 @@ class TestCoverage:
 
     def test_not_implemented_claims_are_still_true(self):
         claims = not_implemented_claims(doc_text())
-        assert len(claims) >= 20  # the lists are really there
+        assert claims  # the lists are really there
         implemented = [c for c in claims if c in CommandHandler(None).public_commands]
         assert not implemented, (
             f"{implemented} now exist: document them and remove them from the "

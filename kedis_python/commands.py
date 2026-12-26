@@ -46,6 +46,12 @@ class CommandHandler:
             "SADD": self._handle_sadd,
             "SMEMBERS": self._handle_smembers,
             "SREM": self._handle_srem,
+            "SISMEMBER": self._handle_sismember,
+            "SCARD": self._handle_scard,
+            "SINTER": self._handle_sinter,
+            "SUNION": self._handle_sunion,
+            "SDIFF": self._handle_sdiff,
+            "SPOP": self._handle_spop,
             "HSET": self._handle_hset,
             "HGET": self._handle_hget,
             "HGETALL": self._handle_hgetall,
@@ -107,6 +113,7 @@ class CommandHandler:
             "RPOP",
             "SADD",
             "SREM",
+            "SPOP",
             "HSET",
             "HDEL",
             "HINCRBY",
@@ -431,6 +438,46 @@ class CommandHandler:
         except TypeError as e:
             return f"-ERR {str(e)}"
 
+    def _handle_sismember(self, tokens: list[str]):
+        return self._typed_command(
+            tokens,
+            len(tokens) == 3,
+            lambda: int(tokens[2] in self.store.sfields(tokens[1])),
+        )
+
+    def _handle_scard(self, tokens: list[str]):
+        return self._typed_command(
+            tokens, len(tokens) == 2, lambda: len(self.store.sfields(tokens[1]))
+        )
+
+    def _set_combine(self, tokens, operation):
+        return self._typed_command(
+            tokens,
+            len(tokens) >= 2,
+            lambda: self.store.scombine(operation, tokens[1:]),
+        )
+
+    def _handle_sinter(self, tokens: list[str]):
+        return self._set_combine(tokens, set.intersection)
+
+    def _handle_sunion(self, tokens: list[str]):
+        return self._set_combine(tokens, set.union)
+
+    def _handle_sdiff(self, tokens: list[str]):
+        return self._set_combine(tokens, set.difference)
+
+    def _handle_spop(self, tokens: list[str]):
+        def run():
+            if len(tokens) == 2:
+                picked = self.store.spop(tokens[1])
+                return self._data(picked[0]) if picked else None
+            count = parse_int64(tokens[2])
+            if count is None or count < 0:
+                raise ValueError("value is out of range, must be positive")
+            return self.store.spop(tokens[1], count)
+
+        return self._typed_command(tokens, len(tokens) in (2, 3), run)
+
     def _handle_hset(self, tokens: list[str]):
         if len(tokens) < 4:
             return "-ERR wrong number of arguments for 'hset' command"
@@ -464,7 +511,7 @@ class CommandHandler:
         except TypeError as e:
             return f"-ERR {str(e)}"
 
-    def _hash_command(self, tokens, arity_ok: bool, run):
+    def _typed_command(self, tokens, arity_ok: bool, run):
         if not arity_ok:
             return f"-ERR wrong number of arguments for '{tokens[0].lower()}' command"
         try:
@@ -473,17 +520,17 @@ class CommandHandler:
             return f"-ERR {e}"
 
     def _handle_hdel(self, tokens: list[str]):
-        return self._hash_command(
+        return self._typed_command(
             tokens, len(tokens) >= 3, lambda: self.store.hdel(tokens[1], *tokens[2:])
         )
 
     def _handle_hlen(self, tokens: list[str]):
-        return self._hash_command(
+        return self._typed_command(
             tokens, len(tokens) == 2, lambda: len(self.store.hfields(tokens[1]))
         )
 
     def _handle_hexists(self, tokens: list[str]):
-        return self._hash_command(
+        return self._typed_command(
             tokens,
             len(tokens) == 3,
             lambda: int(tokens[2] in self.store.hfields(tokens[1])),
@@ -494,15 +541,15 @@ class CommandHandler:
             h = self.store.hfields(tokens[1])
             return [self._data(h.get(field)) for field in tokens[2:]]
 
-        return self._hash_command(tokens, len(tokens) >= 3, run)
+        return self._typed_command(tokens, len(tokens) >= 3, run)
 
     def _handle_hkeys(self, tokens: list[str]):
-        return self._hash_command(
+        return self._typed_command(
             tokens, len(tokens) == 2, lambda: list(self.store.hfields(tokens[1]))
         )
 
     def _handle_hvals(self, tokens: list[str]):
-        return self._hash_command(
+        return self._typed_command(
             tokens,
             len(tokens) == 2,
             lambda: list(self.store.hfields(tokens[1]).values()),
@@ -515,7 +562,7 @@ class CommandHandler:
                 raise ValueError("value is not an integer or out of range")
             return self.store.hincrby(tokens[1], tokens[2], amount)
 
-        return self._hash_command(tokens, len(tokens) == 4, run)
+        return self._typed_command(tokens, len(tokens) == 4, run)
 
     def _handle_zadd(self, tokens: list[str]):
         if len(tokens) < 4 or len(tokens) % 2 != 0:
@@ -1267,6 +1314,8 @@ class CommandHandler:
         is sent as it is, after the command that caused it."""
         if tokens and tokens[0].upper() in self.GROUP_COMMANDS:
             return [r if r[0] == "DEL" else ["XGAPPLY", *r] for r in records]
+        if tokens and tokens[0].upper() == "SPOP":
+            return records  # an SREM of the members picked here, if any
         evicted = [r for r in records if r[0] == "DEL"]
         return [self.replication_tokens(tokens, response), *evicted]
 

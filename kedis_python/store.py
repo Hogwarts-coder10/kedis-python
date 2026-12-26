@@ -5,6 +5,7 @@ import json
 import math
 import mmap
 import os
+import random
 import re
 import shutil
 import sys
@@ -798,6 +799,7 @@ class KedisStore:
                         self._touch_write(key)
                         if not self._data[key]:
                             del self._data[key]
+                            self._expires.pop(key, None)
                             self._lru_invalidate(key)
                 elif cmd == "RPOP" and len(tokens) >= 2:
                     key = tokens[1]
@@ -810,6 +812,7 @@ class KedisStore:
                         self._touch_write(key)
                         if not self._data[key]:
                             del self._data[key]
+                            self._expires.pop(key, None)
                             self._lru_invalidate(key)
                 elif cmd == "SADD" and len(tokens) >= 3:
                     key = tokens[1]
@@ -824,6 +827,7 @@ class KedisStore:
                         self._touch_write(key)
                         if not self._data[key]:
                             del self._data[key]
+                            self._expires.pop(key, None)
                             self._lru_invalidate(key)
                 elif cmd == "HDEL" and len(tokens) >= 3:
                     key = tokens[1]
@@ -1253,6 +1257,39 @@ class KedisStore:
             self._expires.pop(key, None)
             self._lru_invalidate(key)
         return removed_count
+
+    def _set_at(self, key: str) -> Optional[set]:
+        """The set at `key`, or None if there is no such key."""
+        self._evict_if_expired(key)
+        value = self._data.get(key)
+        if value is not None and not isinstance(value, set):
+            raise TypeError(
+                "WRONGTYPE Operation against a key holding the wrong kind of value"
+            )
+        return value
+
+    def sfields(self, key: str) -> set:
+        """The set at `key` for reading (do not modify): empty if missing."""
+        members = self._set_at(key)
+        self._touch_read(key)
+        return set() if members is None else members
+
+    def scombine(self, operation, keys) -> list:
+        """set.intersection / union / difference over the sets at `keys`. Every
+        key's type is checked, even when the answer is already known."""
+        sets = [self.sfields(key) for key in keys]
+        return list(operation(*sets))
+
+    def spop(self, key: str, count: int = 1) -> list:
+        """Removes up to `count` random members and returns them."""
+        members = self._set_at(key)
+        if members is None or count == 0:
+            return []
+        picked = random.sample(list(members), min(count, len(members)))
+        # AOF and followers get the members chosen here: they must not choose.
+        self.srem(key, *picked)
+        self._group_outbox.append(["SREM", key, *picked])
+        return picked
 
     # HASH OPERATIONS
     def hset(self, key: str, field: str, value: str) -> int:

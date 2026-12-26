@@ -4,6 +4,10 @@
 
 ### Added
 - Hash commands `HDEL`, `HLEN`, `HEXISTS`, `HMGET`, `HKEYS`, `HVALS` and `HINCRBY`.
+- Set commands `SISMEMBER`, `SCARD`, `SINTER`, `SUNION`, `SDIFF` and `SPOP`. `SPOP` is logged and replicated as an `SREM` of the members it picked.
+
+### Fixed
+- After a restart, a list or set emptied by `LPOP`, `RPOP` or `SREM` no longer leaves its expiry behind, which a new key with the same name would inherit.
 
 ## 0.4.1 — 2026-12-25
 

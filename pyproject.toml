@@ -25,7 +25,9 @@ classifiers = [
 dependencies = ["rich>=14,<16"]
 
 [project.urls]
-Homepage = "https://github.com/Hogwarts-coder10/kedis-python"
+Homepage = "https://klib-docs.github.io/kedis-python/"
+Repository = "https://github.com/Hogwarts-coder10/kedis-python"
+Issues = "https://github.com/Hogwarts-coder10/kedis-python/issues"
 
 [project.scripts]
 kedis-cli = "kedis_python.main:main"

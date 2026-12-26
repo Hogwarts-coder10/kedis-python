@@ -155,6 +155,36 @@ Returns every member, in no particular order.
 * **Returns:** An Array of members, or an empty Array if the key doesn't exist.
 * **Example:** `SMEMBERS skills`
 
+### `SISMEMBER key member`
+Check whether a set has a member. Checks one member.
+* **Returns:** (integer) 1 if it is a member, otherwise 0.
+* **Example:** `SISMEMBER skills python`
+
+### `SCARD key`
+Count the members of a set. A missing key counts as empty.
+* **Returns:** (integer) the number of members.
+* **Example:** `SCARD skills`
+
+### `SINTER key [key ...]`
+Members found in every set. A missing key counts as an empty set. Order is not fixed.
+* **Returns:** an array of members.
+* **Example:** `SINTER skills wanted`
+
+### `SUNION key [key ...]`
+Members found in any set. A missing key counts as an empty set. Order is not fixed.
+* **Returns:** an array of members.
+* **Example:** `SUNION skills wanted`
+
+### `SDIFF key [key ...]`
+Members of the first set that are in none of the others. A missing key counts as an empty set. Order is not fixed.
+* **Returns:** an array of members.
+* **Example:** `SDIFF skills wanted`
+
+### `SPOP key [count]`
+Remove and return random members. Without count, one member. A set with no members left is removed.
+* **Returns:** the member or (nil); with count, an array.
+* **Example:** `SPOP skills 2`
+
 ```
 > SADD skills python python systems
 (integer) 2
@@ -166,8 +196,6 @@ Returns every member, in no particular order.
 > SREM skills python nope
 (integer) 1
 ```
-
-> **Not implemented yet:** `SISMEMBER`, `SCARD`, `SINTER`, `SUNION`, `SDIFF`, `SPOP`
 
 ---
 
