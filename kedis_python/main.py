@@ -121,6 +121,13 @@ class KedisClient:
                 "HINCRBY",
                 "ZADD",
                 "ZRANGE",
+                "ZREM",
+                "ZSCORE",
+                "ZRANK",
+                "ZCARD",
+                "ZREVRANGE",
+                "ZRANGEBYSCORE",
+                "ZINCRBY",
                 "KEYS",
                 "TYPE",
                 "STATS",
@@ -574,7 +581,14 @@ class KedisClient:
                     "  [green]HINCRBY[/green] key field n            : Add to a number field\n\n"
                     "[bold cyan]Sorted Set Commands (Leaderboard)[/bold cyan]\n"
                     "  [green]ZADD[/green] key score val     : Add scored members\n"
-                    "  [green]ZRANGE[/green] key start stop  : Get the sorted leaderboard\n\n"
+                    "  [green]ZRANGE[/green] key start stop  : Get the sorted leaderboard\n"
+                    "  [green]ZREM[/green] key member...         : Remove members\n"
+                    "  [green]ZSCORE[/green] key member          : A member's score\n"
+                    "  [green]ZRANK[/green] key member           : Position, lowest first\n"
+                    "  [green]ZCARD[/green] key                  : Count members\n"
+                    "  [green]ZREVRANGE[/green] key start stop   : Highest score first\n"
+                    "  [green]ZRANGEBYSCORE[/green] key min max  : Members in a score range\n"
+                    "  [green]ZINCRBY[/green] key n member       : Add to a score\n\n"
                     "[bold cyan]Bitmap Commands (Bit Arrays)[/bold cyan]\n"
                     "  [green]SETBIT[/green] key offset bit : Set or clear a single bit\n"
                     "  [green]GETBIT[/green] key offset     : Read a single bit value\n"
@@ -757,7 +771,7 @@ class KedisClient:
             else:
                 UI.render_type_sensor(response_text, raw_input)
 
-        elif cmd in ["HGETALL", "HMGET", "HKEYS", "HVALS", "LRANGE", "SMEMBERS", "SINTER", "SUNION", "SDIFF", "KEYS", "ZRANGE"]:
+        elif cmd in ["HGETALL", "HMGET", "HKEYS", "HVALS", "LRANGE", "SMEMBERS", "SINTER", "SUNION", "SDIFF", "KEYS", "ZRANGE", "ZREVRANGE", "ZRANGEBYSCORE"]:
             if (
                 "error" in response_text.lower()
                 or "wrongtype" in response_text.lower()

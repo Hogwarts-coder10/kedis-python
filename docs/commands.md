@@ -286,6 +286,41 @@ Returns members by rank, lowest score first. Rank `0` is the lowest, negative ra
 * **Returns:** An Array of members, or a flat Array alternating member and score with `WITHSCORES`. Empty if the key doesn't exist or the range is empty.
 * **Example:** `ZRANGE leaderboard 0 -1 WITHSCORES`
 
+### `ZREM key member [member ...]`
+Remove members from a sorted set. A sorted set with no members left is removed.
+* **Returns:** (integer) how many were removed.
+* **Example:** `ZREM board ada`
+
+### `ZSCORE key member`
+Read a member's score. Scores are floats.
+* **Returns:** the score, or (nil).
+* **Example:** `ZSCORE board ada`
+
+### `ZRANK key member`
+Find a member's position. Rank 0 is the lowest score.
+* **Returns:** (integer) the rank, or (nil).
+* **Example:** `ZRANK board ada`
+
+### `ZCARD key`
+Count the members of a sorted set. A missing key counts as empty.
+* **Returns:** (integer) the number of members.
+* **Example:** `ZCARD board`
+
+### `ZREVRANGE key start stop [WITHSCORES]`
+Members by rank, highest score first. Rank 0 is the highest score; negative ranks count from the lowest.
+* **Returns:** an array of members, with scores if asked.
+* **Example:** `ZREVRANGE board 0 2 WITHSCORES`
+
+### `ZRANGEBYSCORE key min max [WITHSCORES] [LIMIT offset count]`
+Members with a score in a range. Bounds are inclusive; prefix one with ( to exclude it. -inf and +inf are accepted. A negative count means no limit.
+* **Returns:** an array of members, lowest score first.
+* **Example:** `ZRANGEBYSCORE board (100 +inf WITHSCORES`
+
+### `ZINCRBY key increment member`
+Add to a member's score. A missing member starts at 0.
+* **Returns:** the new score.
+* **Example:** `ZINCRBY board 10 ada`
+
 ```
 > ZADD board 100 karthik 250 ada
 (integer) 2
@@ -300,8 +335,6 @@ Returns members by rank, lowest score first. Rank `0` is the lowest, negative ra
 3) karthik
 4) 300
 ```
-
-> **Not implemented yet:** `ZREM`, `ZSCORE`, `ZRANK`, `ZCARD`, `ZREVRANGE`, `ZRANGEBYSCORE`, `ZINCRBY`
 
 ---
 

@@ -277,7 +277,7 @@ class UI:
         target_name = raw_input.split()[1] if len(raw_input.split()) > 1 else "*"
         lines = response.split("\n")
 
-        if cmd == "HGETALL" or (cmd == "ZRANGE" and "WITHSCORES" in raw_input.upper()):
+        if cmd == "HGETALL" or (cmd.startswith("ZR") and "WITHSCORES" in raw_input.upper()):
             panel_title = (
                 "🏎️ Telemetry Dossier" if cmd == "HGETALL" else "⏱️ Live Leaderboard"
             )
@@ -304,6 +304,14 @@ class UI:
                 "SMEMBERS": "VIP Paddock",
                 "KEYS": "Active Key Radar",
                 "ZRANGE": "Leaderboard Grid",
+                "ZREVRANGE": "Leaderboard Grid",
+                "ZRANGEBYSCORE": "Score Range",
+                "HMGET": "Field Values",
+                "HKEYS": "Field Names",
+                "HVALS": "Hash Values",
+                "SINTER": "Intersection",
+                "SUNION": "Union",
+                "SDIFF": "Difference",
             }
             table = Table(
                 title=f"📋 {title_map[cmd]}: [cyan]{target_name}[/cyan]",

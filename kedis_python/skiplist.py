@@ -2,6 +2,14 @@ import random
 from typing import Optional
 
 
+def format_score(score: float) -> str:
+    """The shortest text that reads back as exactly this score. (Compaction
+    writes scores with this, so it must not round.)"""
+    if score.is_integer() and abs(score) < 1e17:
+        return str(int(score))
+    return repr(score)
+
+
 class ZNode:
     """
     A single node in skip list chassis
@@ -215,12 +223,44 @@ class SkipList:
         while current and steps_remaining > 0:
             append(current.member)
             if withscores:
-                append(f"{current.score:g}")
+                append(format_score(current.score))
 
             current = current.forward[0]
             steps_remaining -= 1
 
         return elements
+
+    def rank(self, member: str) -> Optional[int]:
+        """Position of `member`, 0 for the lowest score, or None."""
+        score = self.member_map.get(member)
+        if score is None:
+            return None
+        current, traversed = self.head, 0
+        for i in range(self.level - 1, -1, -1):
+            nxt = current.forward[i]
+            while nxt and (
+                nxt.score < score or (nxt.score == score and nxt.member <= member)
+            ):
+                traversed += current.span[i]
+                current = nxt
+                nxt = current.forward[i]
+        return traversed - 1
+
+    def by_score(self, low: float, low_open: bool, high: float, high_open: bool):
+        """Yields (member, score) with low <= score <= high, lowest first. An
+        "open" end excludes the bound itself."""
+
+        def below(score):
+            return score <= low if low_open else score < low
+
+        current = self.head
+        for i in range(self.level - 1, -1, -1):
+            while current.forward[i] and below(current.forward[i].score):
+                current = current.forward[i]
+        current = current.forward[0]
+        while current and (current.score < high if high_open else current.score <= high):
+            yield current.member, current.score
+            current = current.forward[0]
 
     def __len__(self):
         return len(self.member_map)

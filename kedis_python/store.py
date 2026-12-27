@@ -845,6 +845,16 @@ class KedisStore:
                         self._data[key] = {}
                     self._data[key][tokens[2]] = " ".join(tokens[3:])
                     self._touch_write(key)
+                elif cmd == "ZREM" and len(tokens) >= 3:
+                    key = tokens[1]
+                    if isinstance(self._data.get(key), SkipList):
+                        for member in tokens[2:]:
+                            self._data[key].remove(member)
+                        self._touch_write(key)
+                        if not len(self._data[key]):
+                            del self._data[key]
+                            self._expires.pop(key, None)
+                            self._lru_invalidate(key)
                 elif cmd == "ZADD" and len(tokens) >= 4:
                     key = tokens[1]
                     if key not in self._data:
@@ -1399,6 +1409,46 @@ class KedisStore:
                 "WRONGTYPE Operation against a key holding the wrong kind of value"
             )
         return self._data[key].get_range(start, stop, withscores)
+
+    def _zset_at(self, key: str) -> Optional[SkipList]:
+        """The sorted set at `key`, or None if there is no such key."""
+        self._evict_if_expired(key)
+        value = self._data.get(key)
+        if value is not None and not isinstance(value, SkipList):
+            raise TypeError(
+                "WRONGTYPE Operation against a key holding the wrong kind of value"
+            )
+        return value
+
+    def zfields(self, key: str) -> SkipList:
+        """The sorted set at `key` for reading: empty if there is no such key."""
+        zset = self._zset_at(key)
+        self._touch_read(key)
+        return SkipList() if zset is None else zset
+
+    def zrem(self, key: str, *members: str) -> int:
+        zset = self._zset_at(key)
+        if zset is None:
+            return 0
+        removed = [m for m in dict.fromkeys(members) if zset.remove(m)]
+        if not removed:
+            return 0
+        self._log_operation("ZREM", key, *removed)
+        self._touch_write(key)
+        if not len(zset):  # no empty sorted sets
+            del self._data[key]
+            self._expires.pop(key, None)
+            self._lru_invalidate(key)
+        return len(removed)
+
+    def zincrby(self, key: str, increment: float, member: str) -> float:
+        zset = self._zset_at(key)
+        old = None if zset is None else zset.member_map.get(member)
+        total = increment if old is None else old + increment
+        if math.isnan(total):  # inf + -inf
+            raise ValueError("resulting score is not a number (NaN)")
+        self.zadd(key, total, member)  # logged as the result, not the step
+        return total
 
     # ------------------------------------------------------------------
     # BITMAP OPERATIONS

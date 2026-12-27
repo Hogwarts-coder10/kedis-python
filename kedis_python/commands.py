@@ -1,4 +1,6 @@
 import math
+from itertools import islice
+import sys
 import threading
 import time
 from typing import Any
@@ -6,6 +8,7 @@ from typing import Any
 from .parser import BulkString, KESPEncoder
 from .snapshot import encode_state, paused_gc
 from .store import KedisStore
+from .skiplist import format_score
 from .store import parse_int64
 from .stream import StreamError, parse_bound, parse_id
 
@@ -64,6 +67,13 @@ class CommandHandler:
             "HINCRBY": self._handle_hincrby,
             "ZADD": self._handle_zadd,
             "ZRANGE": self._handle_zrange,
+            "ZREM": self._handle_zrem,
+            "ZSCORE": self._handle_zscore,
+            "ZRANK": self._handle_zrank,
+            "ZCARD": self._handle_zcard,
+            "ZREVRANGE": self._handle_zrevrange,
+            "ZRANGEBYSCORE": self._handle_zrangebyscore,
+            "ZINCRBY": self._handle_zincrby,
             "TYPE": self._handle_type,
             "STATS": self._handle_stats,
             "CONFIG": self._handle_config,
@@ -118,6 +128,8 @@ class CommandHandler:
             "HDEL",
             "HINCRBY",
             "ZADD",
+            "ZREM",
+            "ZINCRBY",
             "SETBIT",
             "BITOP",
             "PFADD",
@@ -608,6 +620,105 @@ class CommandHandler:
             return "-ERR value is not an integer or out of range"
         except TypeError as e:
             return f"-ERR {str(e)}"
+
+    def _handle_zrem(self, tokens: list[str]):
+        return self._typed_command(
+            tokens, len(tokens) >= 3, lambda: self.store.zrem(tokens[1], *tokens[2:])
+        )
+
+    def _handle_zcard(self, tokens: list[str]):
+        return self._typed_command(
+            tokens, len(tokens) == 2, lambda: len(self.store.zfields(tokens[1]))
+        )
+
+    def _handle_zscore(self, tokens: list[str]):
+        def run():
+            score = self.store.zfields(tokens[1]).member_map.get(tokens[2])
+            return None if score is None else BulkString(format_score(score))
+
+        return self._typed_command(tokens, len(tokens) == 3, run)
+
+    def _handle_zrank(self, tokens: list[str]):
+        return self._typed_command(
+            tokens,
+            len(tokens) == 3,
+            lambda: self.store.zfields(tokens[1]).rank(tokens[2]),
+        )
+
+    def _handle_zincrby(self, tokens: list[str]):
+        def run():
+            try:
+                increment = float(tokens[2])
+            except ValueError:
+                increment = math.nan
+            if math.isnan(increment):
+                raise ValueError("value is not a valid float")
+            total = self.store.zincrby(tokens[1], increment, tokens[3])
+            return BulkString(format_score(total))
+
+        return self._typed_command(tokens, len(tokens) == 4, run)
+
+    def _handle_zrevrange(self, tokens: list[str]):
+        def run():
+            if len(tokens) == 5 and tokens[4].upper() != "WITHSCORES":
+                return "-ERR syntax error"
+            start = parse_int64(tokens[2])
+            stop = parse_int64(tokens[3])
+            if start is None or stop is None:
+                raise ValueError("value is not an integer or out of range")
+            zset = self.store.zfields(tokens[1])
+            size = len(zset)
+            start = max(start + size, 0) if start < 0 else start
+            stop = stop + size if stop < 0 else min(stop, size - 1)
+            if start > stop or start >= size:
+                return []
+            # Ranks counted from the top, mapped to ranks from the bottom.
+            low, high = size - 1 - stop, size - 1 - start
+            if len(tokens) == 4:
+                return zset.get_range(low, high)[::-1]
+            flat = zset.get_range(low, high, withscores=True)
+            return [x for i in range(len(flat) - 2, -1, -2) for x in flat[i : i + 2]]
+
+        return self._typed_command(tokens, len(tokens) in (4, 5), run)
+
+    @staticmethod
+    def _score_bound(text: str):
+        """ZRANGEBYSCORE's min or max: (score, True if "(" excludes it)."""
+        excluded = text.startswith("(")
+        try:
+            score = float(text[1:] if excluded else text)
+        except ValueError:
+            score = math.nan
+        if math.isnan(score):
+            raise ValueError("min or max is not a float")
+        return score, excluded
+
+    def _handle_zrangebyscore(self, tokens: list[str]):
+        def run():
+            low, high = self._score_bound(tokens[2]), self._score_bound(tokens[3])
+            withscores, offset, count, i = False, 0, -1, 4
+            while i < len(tokens):
+                option = tokens[i].upper()
+                if option == "WITHSCORES":
+                    withscores, i = True, i + 1
+                elif option == "LIMIT" and i + 2 < len(tokens):
+                    offset = parse_int64(tokens[i + 1])
+                    count = parse_int64(tokens[i + 2])
+                    if offset is None or count is None:
+                        raise ValueError("value is not an integer or out of range")
+                    i += 3
+                else:
+                    return "-ERR syntax error"
+            found = self.store.zfields(tokens[1]).by_score(*low, *high)
+            if offset < 0:
+                return []
+            stop = None if count < 0 else min(offset + count, sys.maxsize)
+            page = islice(found, min(offset, sys.maxsize), stop)
+            if not withscores:
+                return [member for member, _ in page]
+            return [x for m, s in page for x in (m, format_score(s))]
+
+        return self._typed_command(tokens, len(tokens) >= 4, run)
 
     def _handle_setbit(self, tokens: list[str]):
         if len(tokens) != 4:
