@@ -60,6 +60,49 @@ def parse_int64(text: str) -> Optional[int]:
     return number if INT64_MIN <= number <= INT64_MAX else None
 
 
+def trim_list(items: deque, start: int, stop: int) -> bool:
+    """Keeps items[start..stop] (inclusive, negatives from the tail). True if
+    anything was removed."""
+    size = len(items)
+    start = max(start + size, 0) if start < 0 else start
+    stop = stop + size if stop < 0 else min(stop, size - 1)
+    if start > stop or start >= size:
+        items.clear()
+        return size > 0
+    for _ in range(size - 1 - stop):
+        items.pop()
+    for _ in range(start):
+        items.popleft()
+    return len(items) != size
+
+
+def insert_in_list(items: deque, before: bool, pivot: str, value: str) -> bool:
+    """Inserts next to the first `pivot`. False if there is none."""
+    try:
+        at = items.index(pivot)
+    except ValueError:
+        return False
+    items.insert(at if before else at + 1, value)
+    return True
+
+
+def remove_from_list(items: deque, count: int, value: str) -> int:
+    """Removes `value`: the first `count` from the head, or from the tail if
+    `count` is negative, or all of them if it is 0. Returns how many."""
+    order = list(items) if count >= 0 else list(reversed(items))
+    limit = abs(count) or len(order)
+    kept, removed = [], 0
+    for item in order:
+        if removed < limit and item == value:
+            removed += 1
+        else:
+            kept.append(item)
+    if removed:
+        items.clear()
+        items.extend(kept if count >= 0 else reversed(kept))
+    return removed
+
+
 class KedisStore:
     def __init__(
         self,
@@ -788,6 +831,20 @@ class KedisStore:
                         self._data[key] = deque()
                     self._data[key].extend(tokens[2:])
                     self._touch_write(key)
+                elif cmd in ("LSET", "LTRIM", "LINSERT", "LREM"):
+                    key = tokens[1]
+                    items = self._data.get(key)
+                    if isinstance(items, deque):
+                        if cmd == "LSET":
+                            items[int(tokens[2])] = tokens[3]
+                        elif cmd == "LTRIM":
+                            trim_list(items, int(tokens[2]), int(tokens[3]))
+                        elif cmd == "LINSERT":
+                            before = tokens[2] == "BEFORE"
+                            insert_in_list(items, before, tokens[3], tokens[4])
+                        else:
+                            remove_from_list(items, int(tokens[2]), tokens[3])
+                        self._list_changed(key)
                 elif cmd == "LPOP" and len(tokens) >= 2:
                     key = tokens[1]
                     if (
@@ -1156,6 +1213,74 @@ class KedisStore:
         if start > stop:
             return []
         return list(itertools.islice(target_list, start, stop + 1))
+
+    def _list_at(self, key: str) -> Optional[deque]:
+        """The list at `key`, or None if there is no such key."""
+        self._evict_if_expired(key)
+        value = self._data.get(key)
+        if value is not None and not isinstance(value, deque):
+            raise TypeError(
+                "WRONGTYPE Operation against a key holding the wrong kind of value"
+            )
+        return value
+
+    def _list_changed(self, key: str) -> None:
+        """After a removal: marks the write and drops a list left empty."""
+        self._touch_write(key)
+        if not self._data[key]:
+            del self._data[key]
+            self._expires.pop(key, None)
+            self._lru_invalidate(key)
+
+    def llen(self, key: str) -> int:
+        items = self._list_at(key)
+        self._touch_read(key)
+        return 0 if items is None else len(items)
+
+    def lindex(self, key: str, index: int) -> Optional[str]:
+        items = self._list_at(key)
+        self._touch_read(key)
+        if items is None or not -len(items) <= index < len(items):
+            return None
+        return items[index]
+
+    def lset(self, key: str, index: int, value: str) -> None:
+        items = self._list_at(key)
+        if items is None:
+            raise ValueError("no such key")
+        if not -len(items) <= index < len(items):
+            raise ValueError("index out of range")
+        items[index] = value
+        self._log_operation("LSET", key, index, value)
+        self._touch_write(key)
+
+    def ltrim(self, key: str, start: int, stop: int) -> None:
+        items = self._list_at(key)
+        if items is not None and trim_list(items, start, stop):
+            self._log_operation("LTRIM", key, start, stop)
+            self._list_changed(key)
+
+    def linsert(self, key: str, before: bool, pivot: str, value: str) -> int:
+        """The new length, -1 if `pivot` is not in the list, 0 if no list."""
+        items = self._list_at(key)
+        if items is None:
+            return 0
+        if not insert_in_list(items, before, pivot, value):
+            return -1
+        where = "BEFORE" if before else "AFTER"
+        self._log_operation("LINSERT", key, where, pivot, value)
+        self._touch_write(key)
+        return len(items)
+
+    def lrem(self, key: str, count: int, value: str) -> int:
+        items = self._list_at(key)
+        if items is None:
+            return 0
+        removed = remove_from_list(items, count, value)
+        if removed:
+            self._log_operation("LREM", key, count, value)
+            self._list_changed(key)
+        return removed
 
     def rpush(self, key: str, *values: str) -> int:
         self._evict_if_expired(key)

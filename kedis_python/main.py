@@ -100,6 +100,12 @@ class KedisClient:
                 "LPOP",
                 "RPOP",
                 "LRANGE",
+                "LLEN",
+                "LINDEX",
+                "LSET",
+                "LTRIM",
+                "LINSERT",
+                "LREM",
                 "SADD",
                 "SMEMBERS",
                 "SREM",
@@ -557,7 +563,13 @@ class KedisClient:
                     "[bold cyan]List Commands (Ordered)[/bold cyan]\n"
                     "  [green]LPUSH / RPUSH[/green] k v... : Push to head or tail\n"
                     "  [green]LPOP / RPOP[/green] key     : Pop from head or tail\n"
-                    "  [green]LRANGE[/green] k start stop  : Get a list slice\n\n"
+                    "  [green]LRANGE[/green] k start stop  : Get a list slice\n"
+                    "  [green]LLEN[/green] key                   : Length of a list\n"
+                    "  [green]LINDEX[/green] key i               : Element at an index\n"
+                    "  [green]LSET[/green] key i val             : Replace an element\n"
+                    "  [green]LTRIM[/green] k start stop         : Keep only a slice\n"
+                    "  [green]LINSERT[/green] key BEFORE|AFTER p v: Insert next to p\n"
+                    "  [green]LREM[/green] key count val         : Remove matching elements\n\n"
                     "[bold cyan]Set Commands (Unique)[/bold cyan]\n"
                     "  [green]SADD[/green] key val...      : Add unique members\n"
                     "  [green]SMEMBERS[/green] key         : View all members\n"

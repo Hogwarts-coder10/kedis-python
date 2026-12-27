@@ -150,6 +150,48 @@ _ENTRIES = [
         "an array of elements (empty if the key doesn't exist)",
         ["LRANGE tasks 0 -1", "LRANGE tasks 0 2", "LRANGE tasks -2 -1"],
     ),
+    _c(
+        "LLEN", "LLEN key",
+        "Count the elements of a list",
+        "A missing key counts as empty.",
+        "(integer) the length",
+        ["LLEN tasks"],
+    ),
+    _c(
+        "LINDEX", "LINDEX key index",
+        "Read the element at an index",
+        "Index 0 is the head; negative indexes count from the tail.",
+        "the element, or (nil) if out of range",
+        ["LINDEX tasks -1"],
+    ),
+    _c(
+        "LSET", "LSET key index element",
+        "Replace the element at an index",
+        "The key must exist and the index must be in range.",
+        "OK",
+        ["LSET tasks 0 urgent"],
+    ),
+    _c(
+        "LTRIM", "LTRIM key start stop",
+        "Keep only a slice of a list",
+        "Indexes work as in LRANGE. If nothing is left, the key is removed.",
+        "OK",
+        ["LTRIM log 0 99"],
+    ),
+    _c(
+        "LINSERT", "LINSERT key BEFORE|AFTER pivot element",
+        "Insert next to an element",
+        "Uses the first element equal to pivot.",
+        "(integer) the new length, -1 if pivot is not found, 0 if the key is missing",
+        ["LINSERT tasks BEFORE ship test"],
+    ),
+    _c(
+        "LREM", "LREM key count element",
+        "Remove elements equal to a value",
+        "A positive count removes from the head, a negative one from the tail, 0 removes all.",
+        "(integer) how many were removed",
+        ["LREM tasks 0 done"],
+    ),
     # ------------------------------------------------------------------- sets
     _c(
         "SADD", "SADD key member [member ...]",
@@ -772,7 +814,7 @@ COMMAND_ALIASES = {"CLS": "CLEAR", "QUIT": "EXIT"}
 FAMILIES = {
     "STRINGS": ("String Commands", ("SET", "GET")),
     "KEYSPACE": ("Keys & Expiration", ("DEL", "EXISTS", "TYPE", "KEYS", "EXPIRE", "TTL", "FLUSHALL")),
-    "LISTS": ("List Commands", ("LPUSH", "RPUSH", "LPOP", "RPOP", "LRANGE")),
+    "LISTS": ("List Commands", ("LPUSH", "RPUSH", "LPOP", "RPOP", "LRANGE", "LLEN", "LINDEX", "LSET", "LTRIM", "LINSERT", "LREM")),
     "SETS": ("Set Commands", ("SADD", "SREM", "SMEMBERS", "SISMEMBER", "SCARD", "SINTER", "SUNION", "SDIFF", "SPOP")),
     "HASHES": ("Hash Commands", ("HSET", "HGET", "HGETALL", "HDEL", "HLEN", "HEXISTS", "HMGET", "HKEYS", "HVALS", "HINCRBY")),
     "ZSETS": ("Sorted Set Commands", ("ZADD", "ZRANGE", "ZREM", "ZSCORE", "ZRANK", "ZCARD", "ZREVRANGE", "ZRANGEBYSCORE", "ZINCRBY")),

@@ -43,6 +43,12 @@ class CommandHandler:
             "COMPACT": self._handle_compact,
             "LPUSH": self._handle_lpush,
             "LRANGE": self._handle_lrange,
+            "LLEN": self._handle_llen,
+            "LINDEX": self._handle_lindex,
+            "LSET": self._handle_lset,
+            "LTRIM": self._handle_ltrim,
+            "LINSERT": self._handle_linsert,
+            "LREM": self._handle_lrem,
             "RPUSH": self._handle_rpush,
             "LPOP": self._handle_lpop,
             "RPOP": self._handle_rpop,
@@ -121,6 +127,10 @@ class CommandHandler:
             "RPUSH",
             "LPOP",
             "RPOP",
+            "LSET",
+            "LTRIM",
+            "LINSERT",
+            "LREM",
             "SADD",
             "SREM",
             "SPOP",
@@ -400,6 +410,55 @@ class CommandHandler:
             return result if result else []
         except (TypeError, ValueError) as e:
             return f"-ERR {str(e)}"
+
+    @staticmethod
+    def _int_arg(text: str) -> int:
+        number = parse_int64(text)
+        if number is None:
+            raise ValueError("value is not an integer or out of range")
+        return number
+
+    def _handle_llen(self, tokens: list[str]):
+        return self._typed_command(
+            tokens, len(tokens) == 2, lambda: self.store.llen(tokens[1])
+        )
+
+    def _handle_lindex(self, tokens: list[str]):
+        def run():
+            return self._data(self.store.lindex(tokens[1], self._int_arg(tokens[2])))
+
+        return self._typed_command(tokens, len(tokens) == 3, run)
+
+    def _handle_lset(self, tokens: list[str]):
+        def run():
+            self.store.lset(tokens[1], self._int_arg(tokens[2]), tokens[3])
+            return "OK"
+
+        return self._typed_command(tokens, len(tokens) == 4, run)
+
+    def _handle_ltrim(self, tokens: list[str]):
+        def run():
+            start, stop = self._int_arg(tokens[2]), self._int_arg(tokens[3])
+            self.store.ltrim(tokens[1], start, stop)
+            return "OK"
+
+        return self._typed_command(tokens, len(tokens) == 4, run)
+
+    def _handle_linsert(self, tokens: list[str]):
+        def run():
+            where = tokens[2].upper()
+            if where not in ("BEFORE", "AFTER"):
+                return "-ERR syntax error"
+            return self.store.linsert(tokens[1], where == "BEFORE", *tokens[3:5])
+
+        return self._typed_command(tokens, len(tokens) == 5, run)
+
+    def _handle_lrem(self, tokens: list[str]):
+        def run():
+            count = self._int_arg(tokens[2])
+            return self.store.lrem(tokens[1], count, tokens[3])
+
+        return self._typed_command(tokens, len(tokens) == 4, run)
 
     def _handle_rpush(self, tokens: list[str]):
         if len(tokens) < 3:

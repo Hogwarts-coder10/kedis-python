@@ -117,6 +117,36 @@ Returns the elements from index `start` to index `stop`, both inclusive. Index `
 * **Returns:** An Array of elements, or an empty Array if the key doesn't exist.
 * **Example:** `LRANGE tasks 0 -1`, or `LRANGE tasks -2 -1` for the last two elements
 
+### `LLEN key`
+Count the elements of a list. A missing key counts as empty.
+* **Returns:** (integer) the length.
+* **Example:** `LLEN tasks`
+
+### `LINDEX key index`
+Read the element at an index. Index 0 is the head; negative indexes count from the tail.
+* **Returns:** the element, or (nil) if out of range.
+* **Example:** `LINDEX tasks -1`
+
+### `LSET key index element`
+Replace the element at an index. The key must exist and the index must be in range.
+* **Returns:** OK.
+* **Example:** `LSET tasks 0 urgent`
+
+### `LTRIM key start stop`
+Keep only a slice of a list. Indexes work as in LRANGE. If nothing is left, the key is removed.
+* **Returns:** OK.
+* **Example:** `LTRIM log 0 99`
+
+### `LINSERT key BEFORE|AFTER pivot element`
+Insert next to an element. Uses the first element equal to pivot.
+* **Returns:** (integer) the new length, -1 if pivot is not found, 0 if the key is missing.
+* **Example:** `LINSERT tasks BEFORE ship test`
+
+### `LREM key count element`
+Remove elements equal to a value. A positive count removes from the head, a negative one from the tail, 0 removes all.
+* **Returns:** (integer) how many were removed.
+* **Example:** `LREM tasks 0 done`
+
 ```
 > RPUSH tasks a b c
 (integer) 3
@@ -132,7 +162,7 @@ Returns the elements from index `start` to index `stop`, both inclusive. Index `
 "y"
 ```
 
-> **Not implemented yet:** `LLEN`, `LINDEX`, `LSET`, `LTRIM`, `LINSERT`, `LREM`, `BLPOP`
+> **Not implemented yet:** `BLPOP`
 
 ---
 
