@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/kedis-python-logo.svg" alt="Kedis-Python Logo" width="100%">
+</p>
+
 # 🚀 Kedis-Python
 
 **A Redis-inspired in-memory datastore built in pure Python to explore storage engines, networking, persistence, caching, and systems architecture.**
