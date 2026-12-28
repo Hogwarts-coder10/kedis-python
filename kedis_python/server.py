@@ -9,7 +9,7 @@ import time
 from rich.console import Console
 from rich.markup import escape
 
-from .commands import CommandHandler
+from .commands import BlockedPop, CommandHandler, parse_blpop
 from .parser import CommandParser, KESPEncoder, ProtocolError, ReplyEncodeError
 from .store import KedisStore
 from .stream import StreamError
@@ -457,6 +457,45 @@ async def wait_for_stream_data(session, block_ms: int, attempt, forward: bool = 
                 wake.cancel()
 
 
+async def blocking_blpop(session, tokens: list):
+    """Runs BLPOP, waiting if every list is empty. Returns the reply (None = nil)."""
+    try:
+        keys, timeout = parse_blpop(tokens)
+    except ValueError as e:
+        return f"-ERR {e}"
+
+    loop = asyncio.get_running_loop()
+    deadline = None if timeout == 0 else loop.time() + timeout
+    wake = loop.create_future()
+    blocked = BlockedPop(
+        keys,
+        alive=lambda: not (session.reader.at_eof() or session.writer.is_closing()),
+        wake=lambda: loop.call_soon_threadsafe(_resolve, wake),
+    )
+    try:
+        async with replication_barrier.write():
+            reply, queued = await apply_in_order(
+                lambda: global_handler.blpop_attempt(blocked),
+                lambda out: global_handler.replication_payloads(tokens, out, []),
+                "BLPOP",
+            )
+        await drain_broadcast(queued)
+        if reply is not None:
+            return reply
+        while not wake.done():
+            if not blocked.alive():
+                raise ConnectionResetError("client left while blocked")
+            remaining = None if deadline is None else deadline - loop.time()
+            if remaining is not None and remaining <= 0:
+                break
+            step = _BLOCK_POLL if remaining is None else min(_BLOCK_POLL, remaining)
+            await asyncio.wait([wake], timeout=step)
+        return await asyncio.to_thread(global_handler.blpop_finish, blocked)
+    finally:
+        if not wake.done():  # cancelled or disconnected: leave the queue
+            global_handler.blpop_finish(blocked)
+
+
 async def blocking_xread(session, tokens: list):
     """Runs XREAD; honours BLOCK. Returns the reply object (None = nil)."""
     try:
@@ -638,6 +677,7 @@ def start_replication(host: str, port: int):
     """Follows host:port, replacing any stream already running."""
     global replication_task
     stop_replication()
+    global_handler.refuse_blocking(True)
     replication_task = asyncio.create_task(init_replication_stream(host, port))
     return replication_task
 
@@ -1059,6 +1099,7 @@ class AsyncKedisSession:
                             global server_role
                             stop_replication()
                             server_role = "master"
+                            global_handler.refuse_blocking(False)
                             await self.send(b"+OK Engine promoted to Leader\r\n")
                         else:
                             start_replication(r_host, int(r_port))
@@ -1165,7 +1206,10 @@ class AsyncKedisSession:
 
                         queued = None
                         forwards = None
-                        if cmd == "XREAD":
+                        if cmd == "BLPOP":
+                            response, records = await blocking_blpop(self, tokens), []
+                            forwards = []  # sent by whichever command popped
+                        elif cmd == "XREAD":
                             response, records = await blocking_xread(self, tokens), []
                         elif cmd == "XREADGROUP":
                             response, records = await blocking_xreadgroup(self, tokens)

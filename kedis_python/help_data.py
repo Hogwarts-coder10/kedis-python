@@ -134,6 +134,15 @@ _ENTRIES = [
         ["LPOP tasks"],
     ),
     _c(
+        "BLPOP", "BLPOP key [key ...] timeout",
+        "Pop from the head of a list, waiting for one if all are empty",
+        "Takes from the first key that has an element. timeout is in seconds, may be a "
+        "fraction, and 0 waits for ever. Waiting clients are served in the order they "
+        "arrived. Inside MULTI it never waits.",
+        "(array) the key and the element, or nil on timeout",
+        ["BLPOP jobs 5", "BLPOP urgent jobs 0"],
+    ),
+    _c(
         "RPOP", "RPOP key",
         "Remove and return the last element",
         "Takes the element at the tail. There is no COUNT argument. A list that loses its last "
@@ -833,7 +842,7 @@ COMMAND_ALIASES = {"CLS": "CLEAR", "QUIT": "EXIT"}
 FAMILIES = {
     "STRINGS": ("String Commands", ("SET", "GET")),
     "KEYSPACE": ("Keys & Expiration", ("DEL", "EXISTS", "TYPE", "KEYS", "EXPIRE", "TTL", "FLUSHALL")),
-    "LISTS": ("List Commands", ("LPUSH", "RPUSH", "LPOP", "RPOP", "LRANGE", "LLEN", "LINDEX", "LSET", "LTRIM", "LINSERT", "LREM")),
+    "LISTS": ("List Commands", ("LPUSH", "RPUSH", "LPOP", "RPOP", "BLPOP", "LRANGE", "LLEN", "LINDEX", "LSET", "LTRIM", "LINSERT", "LREM")),
     "SETS": ("Set Commands", ("SADD", "SREM", "SMEMBERS", "SISMEMBER", "SCARD", "SINTER", "SUNION", "SDIFF", "SPOP")),
     "HASHES": ("Hash Commands", ("HSET", "HGET", "HGETALL", "HDEL", "HLEN", "HEXISTS", "HMGET", "HKEYS", "HVALS", "HINCRBY")),
     "ZSETS": ("Sorted Set Commands", ("ZADD", "ZRANGE", "ZREM", "ZSCORE", "ZRANK", "ZCARD", "ZREVRANGE", "ZRANGEBYSCORE", "ZINCRBY")),

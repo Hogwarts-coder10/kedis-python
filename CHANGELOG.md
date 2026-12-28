@@ -8,6 +8,7 @@
 - Sorted set commands `ZREM`, `ZSCORE`, `ZRANK`, `ZCARD`, `ZREVRANGE`, `ZRANGEBYSCORE` and `ZINCRBY`.
 - List commands `LLEN`, `LINDEX`, `LSET`, `LTRIM`, `LINSERT` and `LREM`.
 - Bitmap commands `BITPOS` and `BITFIELD`.
+- `BLPOP`.
 
 ### Fixed
 - Sorted set scores are no longer rounded to six digits. `ZRANGE ... WITHSCORES` showed rounded values, and `COMPACT` wrote them to the AOF, so scores changed after a restart (`1798284239` became `1798280000`). Scores already rounded by a compaction cannot be recovered.

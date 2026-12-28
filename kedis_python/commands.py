@@ -14,6 +14,34 @@ from .store import _strict_int
 from .stream import StreamError, parse_bound, parse_id
 
 
+class BlockedPop:
+    """A client waiting in BLPOP. `alive` says whether it is still connected and
+    `wake` rouses it; both may be called from any thread. Everything else is
+    read and written under the engine lock."""
+
+    def __init__(self, keys: list, alive, wake):
+        self.keys = keys
+        self.alive = alive
+        self.wake = wake
+        self.reply = None
+
+
+def parse_blpop(tokens: list) -> tuple:
+    """(keys, timeout in seconds, 0 meaning for ever)."""
+    if len(tokens) < 3:
+        raise ValueError("wrong number of arguments for 'blpop' command")
+    text = tokens[-1]
+    try:
+        timeout = float(text) if text == text.strip() and "_" not in text else None
+    except ValueError:
+        timeout = None
+    if timeout is None or not timeout * 1000 < 2**63:  # also refuses nan and inf
+        raise ValueError("timeout is not a float or out of range")
+    if timeout < 0:
+        raise ValueError("timeout is negative")
+    return tokens[1:-1], timeout
+
+
 class CommandHandler:
     # Bytes a pub/sub subscriber may leave unread before the server cuts it off.
     MAX_SUBSCRIBER_BUFFER = 32 * 1024 * 1024
@@ -29,6 +57,10 @@ class CommandHandler:
         # The server's event loop, set per connection; pub/sub pushes are queued
         # onto it because commands run in worker threads.
         self.event_loop = None
+
+        # Clients waiting in BLPOP, longest-waiting first.
+        self._blocked_pops: list = []
+        self._blocking_refused = False  # True while this node is a follower
 
         # The O(1) Dispatch Table
         self._commands = {
@@ -52,6 +84,7 @@ class CommandHandler:
             "LREM": self._handle_lrem,
             "RPUSH": self._handle_rpush,
             "LPOP": self._handle_lpop,
+            "BLPOP": self._handle_blpop,
             "RPOP": self._handle_rpop,
             "SADD": self._handle_sadd,
             "SMEMBERS": self._handle_smembers,
@@ -130,6 +163,7 @@ class CommandHandler:
             "RPUSH",
             "LPOP",
             "RPOP",
+            "BLPOP",
             "LSET",
             "LTRIM",
             "LINSERT",
@@ -190,7 +224,10 @@ class CommandHandler:
         start_time = time.perf_counter_ns()
         try:
             with self._engine_lock:
-                return self._run_locked(tokens, client_socket)
+                result, records = self._run_locked(tokens, client_socket)
+                if tokens[0].upper() in ("LPUSH", "RPUSH"):
+                    records += self._serve_blocked()
+                return result, records
         finally:
             self._record_duration(tokens, start_time)
 
@@ -234,6 +271,7 @@ class CommandHandler:
         forwards: list = []
         write_commands = self.WRITE_COMMANDS
         starts: list = []
+        pushed = False
         with self._engine_lock:
             for tokens in batch:
                 if not tokens:
@@ -245,6 +283,9 @@ class CommandHandler:
                 results.append(result)
                 if tokens[0].upper() in write_commands:
                     forwards.extend(self.replication_payloads(tokens, result, records))
+                pushed = pushed or tokens[0].upper() in ("LPUSH", "RPUSH")
+            if pushed:  # blocked clients see the block's end state, as in Redis
+                forwards.extend(self._serve_blocked())
         for tokens, started in zip(batch, starts):
             if started is not None:
                 self._record_duration(tokens, started)
@@ -278,6 +319,74 @@ class CommandHandler:
             return f"-ERR wrong number of arguments for '{cmd}' command", records
         except Exception as e:
             return f"-ERR {str(e)}", records
+
+    # ---------------------------------------------------------
+    # BLOCKING POPS
+    # A push hands elements to the waiting clients itself, under the same lock
+    # hold, so they are served in the order they arrived and no other command
+    # can take an element from under them.
+    # ---------------------------------------------------------
+
+    def _pop_first(self, keys: list):
+        """[key, value] from the first key with an element, or None."""
+        for key in keys:
+            value = self.store.lpop(key)  # raises TypeError on a wrong type
+            if value is not None:
+                return [self._data(key), self._data(value)]
+        return None
+
+    def _serve_blocked(self) -> list:
+        """The caller holds the engine lock. Returns the LPOPs it performed."""
+        records = []
+        waiting = []
+        for blocked in self._blocked_pops:
+            if not blocked.alive():
+                continue  # gone: its element stays for the next one
+            for key in blocked.keys:
+                try:
+                    blocked.reply = self._pop_first([key])
+                except TypeError:
+                    continue  # that key holds something else now
+                if blocked.reply is not None:
+                    records.append(["LPOP", key])
+                    blocked.wake()
+                    break
+            else:
+                waiting.append(blocked)
+        self._blocked_pops = waiting
+        return records
+
+    def blpop_attempt(self, blocked: BlockedPop):
+        """Pops at once if it can, and otherwise queues `blocked`, in one step.
+        Returns the reply, or None if now waiting."""
+        with self._engine_lock:
+            if self._blocking_refused:
+                return "-ERR UNBLOCKED this server is now a read-only replica"
+            try:
+                reply = self._pop_first(blocked.keys)
+            except TypeError as e:
+                return f"-ERR {e}"
+            if reply is None:
+                self._blocked_pops.append(blocked)
+            return reply
+
+    def blpop_finish(self, blocked: BlockedPop):
+        """Stops waiting. Returns the reply if one arrived in the meantime."""
+        with self._engine_lock:
+            if blocked in self._blocked_pops:
+                self._blocked_pops.remove(blocked)
+            return blocked.reply
+
+    def refuse_blocking(self, refused: bool) -> None:
+        """A follower must not pop on its own, so becoming one releases every
+        waiting client with an error."""
+        with self._engine_lock:
+            self._blocking_refused = refused
+            if refused:
+                for blocked in self._blocked_pops:
+                    blocked.reply = "-ERR UNBLOCKED this server is now a read-only replica"
+                    blocked.wake()
+                self._blocked_pops = []
 
     def _record_duration(self, tokens: list[str], start_time: int) -> None:
         # 🚀 TRACK A: Stop the stopwatch, convert nanoseconds to microseconds
@@ -479,6 +588,15 @@ class CommandHandler:
             return self._data(self.store.lpop(tokens[1]))
         except TypeError as e:
             return f"-ERR {str(e)}"
+
+    def _handle_blpop(self, tokens: list[str]):
+        # One try, no waiting: what BLPOP does inside MULTI. The server does
+        # the waiting outside it (see blpop_attempt).
+        try:
+            keys, _ = parse_blpop(tokens)
+            return self._pop_first(keys)
+        except (ValueError, TypeError) as e:
+            return f"-ERR {e}"
 
     def _handle_rpop(self, tokens: list[str]):
         if len(tokens) != 2:
@@ -1524,7 +1642,11 @@ class CommandHandler:
             return [r if r[0] == "DEL" else ["XGAPPLY", *r] for r in records]
         if tokens and tokens[0].upper() == "SPOP":
             return records  # an SREM of the members picked here, if any
-        evicted = [r for r in records if r[0] == "DEL"]
+        if tokens and tokens[0].upper() == "BLPOP":
+            # A follower must never block: it is told what was popped.
+            return [["LPOP", response[0]]] if isinstance(response, list) else []
+        # DELs for evicted keys, and LPOPs that served blocked clients.
+        evicted = [r for r in records if r[0] in ("DEL", "LPOP")]
         return [self.replication_tokens(tokens, response), *evicted]
 
     def run_housekeeping(self) -> dict:

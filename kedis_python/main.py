@@ -98,6 +98,7 @@ class KedisClient:
                 "LPUSH",
                 "RPUSH",
                 "LPOP",
+                "BLPOP",
                 "RPOP",
                 "LRANGE",
                 "LLEN",
@@ -565,6 +566,7 @@ class KedisClient:
                     "[bold cyan]List Commands (Ordered)[/bold cyan]\n"
                     "  [green]LPUSH / RPUSH[/green] k v... : Push to head or tail\n"
                     "  [green]LPOP / RPOP[/green] key     : Pop from head or tail\n"
+                    "  [green]BLPOP[/green] key... secs : Pop from head, waiting if empty\n"
                     "  [green]LRANGE[/green] k start stop  : Get a list slice\n"
                     "  [green]LLEN[/green] key                   : Length of a list\n"
                     "  [green]LINDEX[/green] key i               : Element at an index\n"

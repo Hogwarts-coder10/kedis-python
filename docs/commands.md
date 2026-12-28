@@ -162,7 +162,10 @@ Remove elements equal to a value. A positive count removes from the head, a nega
 "y"
 ```
 
-> **Not implemented yet:** `BLPOP`
+### `BLPOP key [key ...] timeout`
+Pops from the head of the first of these lists that has an element. If all are empty the client waits: `timeout` is in seconds, may be a fraction, and `0` waits for ever. Waiting clients are served in the order they arrived, after the whole block when the push is in a `MULTI`. Inside `MULTI`, `BLPOP` never waits. The AOF and followers record a plain `LPOP`. A follower refuses `BLPOP`, and a leader that becomes a follower releases waiting clients with an `UNBLOCKED` error.
+* **Returns:** `(array)` The key and the element, or `nil` on timeout.
+* **Example:** `BLPOP jobs 5`
 
 ---
 
