@@ -144,6 +144,8 @@ class KedisClient:
                 "GETBIT",
                 "BITCOUNT",
                 "BITOP",
+                "BITPOS",
+                "BITFIELD",
                 "PFADD",
                 "PFCOUNT",
                 "PFMERGE",
@@ -605,7 +607,9 @@ class KedisClient:
                     "  [green]SETBIT[/green] key offset bit : Set or clear a single bit\n"
                     "  [green]GETBIT[/green] key offset     : Read a single bit value\n"
                     "  [green]BITCOUNT[/green] key \\[s e]    : Count the number of set bits (1s)\n"
-                    "  [green]BITOP[/green] op dest src...  : Bitwise AND, OR, XOR, or NOT\n\n"
+                    "  [green]BITOP[/green] op dest src...  : Bitwise AND, OR, XOR, or NOT\n"
+                    "  [green]BITPOS[/green] key bit \\[s e] : Find the first bit set to 0 or 1\n"
+                    "  [green]BITFIELD[/green] key op...   : Read and write integers inside a string\n\n"
                     "[bold cyan]HyperLogLog Commands (Cardinality)[/bold cyan]\n"
                     "  [green]PFADD[/green] key elem...     : Add elements (1 if the estimate changed)\n"
                     "  [green]PFCOUNT[/green] key...        : Approx. unique count (union if many keys)\n"

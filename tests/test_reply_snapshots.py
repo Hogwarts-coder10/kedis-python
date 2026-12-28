@@ -100,6 +100,7 @@ def aliased_paths(reply, owned) -> list:
 
 # Commands whose reply can be a container, with arguments that make them return one.
 AUDITED = {
+    "BITFIELD": [["s", "GET", "u8", "0"]],
     "KEYS": [[]],
     "LRANGE": [["l", "0", "-1"]],
     "SMEMBERS": [["set"]],
@@ -130,6 +131,7 @@ AUDITED = {
 
 # Commands that answer with a status, a number, or one string by construction.
 SCALARS = {
+    "BITPOS": [["s", "1"]],
     "SET": [["k", "v"]],
     "GET": [["s"]],
     "DEL": [["s"]],

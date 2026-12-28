@@ -408,7 +408,17 @@ Combines strings bit by bit and stores the result in `destkey`. Shorter sources 
 
 > **Note:** bit operations work on the value's bytes. For text that is its UTF-8 encoding, so `BITCOUNT` on `é` (bytes `c3 a9`) is 8, as in Redis, and `GET` after `SETBIT` returns the real bytes. This changed in 0.2.0: a bitmap saved by an earlier version that holds a byte of `0x80` or above was stored one code point per byte and reads differently now, so rebuild such bitmaps (bitmaps whose bytes are all below `0x80` are unaffected).
 
-> **Not implemented yet:** `BITPOS`, `BITFIELD`
+### `BITPOS key bit [start [end [BYTE|BIT]]]`
+Finds the first bit equal to `bit`. `start` and `end` are byte positions, or bit positions with `BIT`, and negative values count from the end. Looking for a `0` with no `end`, a string of all ones answers with the position just past it.
+* **Returns:** `(integer)` The bit position, or `-1` if there is none. A missing key gives `-1` for `1` and `0` for `0`.
+* **Example:** `BITPOS flags 1`
+
+### `BITFIELD key [GET type offset] [SET type offset value] [INCRBY type offset increment] [OVERFLOW WRAP|SAT|FAIL]`
+Reads and writes integers inside a string. `type` is `i1` to `i64` or `u1` to `u63`, and `offset` is in bits, or `#N` for N times the width. `OVERFLOW` applies to the `SET` and `INCRBY` operations after it (default `WRAP`). A syntax error anywhere means nothing runs. A follower refuses `BITFIELD`, even with only `GET`.
+* **Returns:** `(array)` One value per operation: `GET` the value, `SET` the old value, `INCRBY` the new one, or `nil` where `FAIL` refused it.
+* **Example:** `BITFIELD stats OVERFLOW SAT INCRBY u8 0 100`
+
+Bit offsets for `SETBIT`, `GETBIT` and `BITFIELD` must be below 2^32, a 512 MB string.
 
 ---
 

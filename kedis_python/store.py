@@ -60,6 +60,65 @@ def parse_int64(text: str) -> Optional[int]:
     return number if INT64_MIN <= number <= INT64_MAX else None
 
 
+def _strict_int(text: str) -> int:
+    number = parse_int64(text)
+    if number is None:
+        raise ValueError("value is not an integer or out of range")
+    return number
+
+
+def _parse_type(text: str) -> tuple:
+    signed = text[:1] == "i"
+    digits = text[1:]
+    if text[:1] in ("i", "u") and digits.isascii() and digits.isdigit():
+        width = int(digits)
+        if str(width) == digits and 1 <= width <= (64 if signed else 63):
+            return signed, width
+    raise ValueError(
+        "Invalid bitfield type. Use something like i16 u8. "
+        "Note that u64 is not supported but i64 is."
+    )
+
+
+def _parse_offset(text: str, width: int, limit: int) -> int:
+    try:
+        indexed = text.startswith("#")
+        offset = _strict_int(text[1:] if indexed else text)
+    except ValueError:
+        offset = -1
+        indexed = False
+    if indexed:
+        offset *= width
+    if not 0 <= offset <= limit:
+        raise ValueError("bit offset is not an integer or out of range")
+    return offset
+
+
+def parse_bitfield(args: list, limit: int) -> list:
+    """The operations as (name, signed, width, offset, value, overflow)."""
+    ops = []
+    overflow = "WRAP"
+    i = 0
+    while i < len(args):
+        name = args[i].upper()
+        left = len(args) - i - 1
+        if name == "OVERFLOW" and left >= 1:
+            overflow = args[i + 1].upper()
+            if overflow not in ("WRAP", "SAT", "FAIL"):
+                raise ValueError("Invalid OVERFLOW type specified")
+            i += 2
+            continue
+        needed = 2 if name == "GET" else 3
+        if name not in ("GET", "SET", "INCRBY") or left < needed:
+            raise ValueError("syntax error")
+        signed, width = _parse_type(args[i + 1])
+        offset = _parse_offset(args[i + 2], width, limit)
+        value = None if name == "GET" else _strict_int(args[i + 3])
+        ops.append((name, signed, width, offset, value, overflow))
+        i += needed + 1
+    return ops
+
+
 def trim_list(items: deque, start: int, stop: int) -> bool:
     """Keeps items[start..stop] (inclusive, negatives from the tail). True if
     anything was removed."""
@@ -954,6 +1013,12 @@ class KedisStore:
                         self.setbit(tokens[1], int(tokens[2]), int(tokens[3]))
                     except (ValueError, TypeError):
                         continue
+                elif cmd == "BITFIELD" and len(tokens) >= 2:
+                    try:
+                        ops = parse_bitfield(tokens[2:], self.MAX_BIT_OFFSET)
+                        self.bitfield(tokens[1], ops, tokens[2:])
+                    except (ValueError, TypeError):
+                        continue
                 elif cmd == "BITOP" and len(tokens) >= 4:
                     try:
                         self.bitop(tokens[1], tokens[2], *tokens[3:])
@@ -1591,20 +1656,23 @@ class KedisStore:
     # BITCOUNT on plain text counts the bits of its UTF-8 bytes, as Redis does.
     # ------------------------------------------------------------------
 
-    def _get_bitmap_bytes(self, key: str) -> list[int]:
-        """Returns the per-byte ordinals backing a key, or [] if absent."""
+    # Redis's limit: a bit offset must fall inside a 512 MB string.
+    MAX_BIT_OFFSET = 2**32 - 1
+
+    def _get_bitmap_bytes(self, key: str) -> bytearray:
+        """Returns the bytes backing a key, empty if absent."""
         if key not in self._data:
-            return []
+            return bytearray()
         val = self._data[key]
         if not isinstance(val, str):
             raise TypeError(
                 "WRONGTYPE Operation against a key holding the wrong kind of value"
             )
-        return list(to_bytes(val))
+        return bytearray(to_bytes(val))
 
     def setbit(self, key: str, offset: int, bit: int) -> int:
         self._evict_if_expired(key)
-        if offset < 0:
+        if not 0 <= offset <= self.MAX_BIT_OFFSET:
             raise ValueError("bit offset is not an integer or out of range")
         if bit not in (0, 1):
             raise ValueError("bit is not an integer or out of range")
@@ -1615,7 +1683,7 @@ class KedisStore:
         # Grow with zero bytes until the target byte actually exists,
         # matching Redis's auto-extension behavior on SETBIT.
         if byte_index >= len(raw_bytes):
-            raw_bytes.extend([0] * (byte_index + 1 - len(raw_bytes)))
+            raw_bytes.extend(bytes(byte_index + 1 - len(raw_bytes)))
 
         old_byte = raw_bytes[byte_index]
         mask = 1 << (7 - bit_index)  # MSB-first, matching Redis's bit numbering
@@ -1631,7 +1699,7 @@ class KedisStore:
     def getbit(self, key: str, offset: int) -> int:
         self._evict_if_expired(key)
         self._touch_read(key)
-        if offset < 0:
+        if not 0 <= offset <= self.MAX_BIT_OFFSET:
             raise ValueError("bit offset is not an integer or out of range")
 
         raw_bytes = self._get_bitmap_bytes(key)
@@ -1664,6 +1732,113 @@ class KedisStore:
 
         return sum(bin(b).count("1") for b in window)
 
+    def bitpos(
+        self,
+        key: str,
+        bit: int,
+        start: Optional[int] = None,
+        end: Optional[int] = None,
+        by_bit: bool = False,
+    ) -> int:
+        """Position of the first bit equal to `bit`, or -1."""
+        self._evict_if_expired(key)
+        self._touch_read(key)
+        if key not in self._data:
+            return -1 if bit else 0
+        raw = self._get_bitmap_bytes(key)
+        unit = 1 if by_bit else 8
+        total = len(raw) * 8 // unit
+        first = 0 if start is None else start
+        last = total - 1 if end is None else end
+        if first < 0:
+            first = max(0, total + first)
+        if last < 0:
+            last = max(0, total + last)
+        last = min(last, total - 1)
+        if first > last:
+            return -1
+
+        # The range as bit positions, then the bytes that hold it.
+        low, high = first * unit, last * unit + unit - 1
+        window = raw[low // 8 : high // 8 + 1]
+        # Bits outside the range are set to the value NOT being looked for.
+        head = (0xFF << (8 - low % 8)) & 0xFF
+        tail = 0xFF >> (high % 8 + 1)
+        if bit:
+            window[0] &= ~head & 0xFF
+            window[-1] &= ~tail & 0xFF
+        else:
+            window[0] |= head
+            window[-1] |= tail
+
+        rest = window.lstrip(b"\x00" if bit else b"\xff")
+        if not rest:
+            # With no end given, a clear bit is found just past the string.
+            return len(raw) * 8 if not bit and end is None else -1
+        byte = rest[0] if bit else rest[0] ^ 0xFF
+        skipped = len(window) - len(rest)
+        return (low // 8 + skipped) * 8 + 8 - byte.bit_length()
+
+    def bitfield(self, key: str, ops: list, args: list) -> list:
+        """Runs parsed BITFIELD operations in order. Each op is
+        (name, signed, width, offset, value, overflow). `args` are the
+        command's own words, logged so that replay recomputes the same result."""
+        self._evict_if_expired(key)
+        raw = self._get_bitmap_bytes(key)
+        writes = [op for op in ops if op[0] != "GET"]
+        changed = False
+        if writes:
+            # As in Redis, the string grows to fit every write before any runs,
+            # even one that OVERFLOW FAIL then refuses.
+            needed = max((op[3] + op[2] - 1) // 8 + 1 for op in writes)
+            if needed > len(raw):
+                raw.extend(bytes(needed - len(raw)))
+                changed = True
+        else:
+            self._touch_read(key)
+
+        replies = []
+        for name, signed, width, offset, value, overflow in ops:
+            begin, stop = offset // 8, (offset + width + 7) // 8
+            chunk = raw[begin:stop]
+            chunk.extend(bytes(stop - begin - len(chunk)))  # reads past the end are 0
+            number = int.from_bytes(chunk, "big")
+            shift = len(chunk) * 8 - offset % 8 - width
+            mask = (1 << width) - 1
+            old = (number >> shift) & mask
+            if signed and old >> (width - 1):
+                old -= 1 << width
+            if name == "GET":
+                replies.append(old)
+                continue
+
+            if name == "INCRBY":
+                new = old + value
+            else:
+                # Redis reads an unsigned SET value as an unsigned 64-bit number.
+                new = value if signed else value % 2**64
+            low = -(1 << (width - 1)) if signed else 0
+            high = (1 << (width - 1)) - 1 if signed else mask
+            if not low <= new <= high:
+                if overflow == "FAIL":
+                    replies.append(None)
+                    continue
+                if overflow == "SAT":
+                    new = high if new > high else low
+                else:  # WRAP
+                    new = (new - low) % (1 << width) + low
+
+            number = (number & ~(mask << shift)) | ((new & mask) << shift)
+            raw[begin:stop] = number.to_bytes(len(chunk), "big")
+            changed = True
+            replies.append(new if name == "INCRBY" else old)
+
+        if changed:
+            self._data[key] = to_text(raw)
+            self._log_operation("BITFIELD", key, *args)
+            self._touch_write(key)
+        return replies
+
     def bitop(self, operation: str, destkey: str, *srckeys: str) -> int:
         operation = operation.upper()
         if operation not in ("AND", "OR", "XOR", "NOT"):
@@ -1681,7 +1856,7 @@ class KedisStore:
         # zero bytes rather than erroring on length mismatch.
         src_byte_lists = [self._get_bitmap_bytes(k) for k in srckeys]
         max_len = max((len(b) for b in src_byte_lists), default=0)
-        padded = [b + [0] * (max_len - len(b)) for b in src_byte_lists]
+        padded = [b + bytes(max_len - len(b)) for b in src_byte_lists]
 
         if operation == "NOT":
             result = [(~b) & 0xFF for b in padded[0]]

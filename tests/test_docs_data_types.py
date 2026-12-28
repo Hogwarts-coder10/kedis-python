@@ -23,7 +23,7 @@ FAMILIES = {
     "sets": ["SADD", "SREM", "SMEMBERS", "SISMEMBER", "SCARD", "SINTER", "SUNION", "SDIFF", "SPOP"],
     "hashes": ["HSET", "HGET", "HGETALL", "HDEL", "HLEN", "HEXISTS", "HMGET", "HKEYS", "HVALS", "HINCRBY"],
     "sorted sets": ["ZADD", "ZRANGE", "ZREM", "ZSCORE", "ZRANK", "ZCARD", "ZREVRANGE", "ZRANGEBYSCORE", "ZINCRBY"],
-    "bitmaps": ["SETBIT", "GETBIT", "BITCOUNT", "BITOP"],
+    "bitmaps": ["SETBIT", "GETBIT", "BITCOUNT", "BITOP", "BITPOS", "BITFIELD"],
     "hyperloglog": ["PFADD", "PFCOUNT", "PFMERGE"],
 }
 ALL_COMMANDS = [c for cmds in FAMILIES.values() for c in cmds]

@@ -9,7 +9,8 @@ from .parser import BulkString, KESPEncoder
 from .snapshot import encode_state, paused_gc
 from .store import KedisStore
 from .skiplist import format_score
-from .store import parse_int64
+from .store import parse_bitfield, parse_int64
+from .store import _strict_int
 from .stream import StreamError, parse_bound, parse_id
 
 
@@ -91,6 +92,8 @@ class CommandHandler:
             "GETBIT": self._handle_getbit,
             "BITCOUNT": self._handle_bitcount,
             "BITOP": self._handle_bitop,
+            "BITPOS": self._handle_bitpos,
+            "BITFIELD": self._handle_bitfield,
             "PFADD": self._handle_pfadd,
             "PFCOUNT": self._handle_pfcount,
             "PFMERGE": self._handle_pfmerge,
@@ -142,6 +145,7 @@ class CommandHandler:
             "ZINCRBY",
             "SETBIT",
             "BITOP",
+            "BITFIELD",
             "PFADD",
             "PFMERGE",
             "XADD",
@@ -828,6 +832,40 @@ class CommandHandler:
             return f"-ERR {str(e)}"
         except TypeError as e:
             return f"-ERR {str(e)}"
+
+    def _handle_bitpos(self, tokens: list[str]):
+        if len(tokens) < 3:
+            return "-ERR wrong number of arguments for 'bitpos' command"
+        key = tokens[1]
+        try:
+            bit = _strict_int(tokens[2])
+            if bit not in (0, 1):
+                return "-ERR The bit argument must be 1 or 0."
+            # Redis answers for a missing key before reading the range.
+            if not self.store.exists(key):
+                return -1 if bit else 0
+            if len(tokens) > 6:
+                return "-ERR syntax error"
+            start = _strict_int(tokens[3]) if len(tokens) > 3 else None
+            unit = tokens[5].upper() if len(tokens) == 6 else "BYTE"
+            if unit not in ("BYTE", "BIT"):
+                return "-ERR syntax error"
+            end = _strict_int(tokens[4]) if len(tokens) > 4 else None
+            return self.store.bitpos(key, bit, start, end, unit == "BIT")
+        except ValueError:
+            return "-ERR value is not an integer or out of range"
+        except TypeError as e:
+            return f"-ERR {e}"
+
+    def _handle_bitfield(self, tokens: list[str]):
+        if len(tokens) < 2:
+            return "-ERR wrong number of arguments for 'bitfield' command"
+        try:
+            # Everything is parsed first: a bad operation means nothing runs.
+            ops = parse_bitfield(tokens[2:], self.store.MAX_BIT_OFFSET)
+            return self.store.bitfield(tokens[1], ops, tokens[2:])
+        except (ValueError, TypeError) as e:
+            return f"-ERR {e}"
 
     def _handle_pfadd(self, tokens: list[str]):
         if len(tokens) < 2:

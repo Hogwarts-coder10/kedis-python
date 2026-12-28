@@ -430,6 +430,25 @@ _ENTRIES = [
         "(integer) the length of the result in bytes",
         ["BITOP OR either a b"],
     ),
+    _c(
+        "BITPOS", "BITPOS key bit [start [end [BYTE|BIT]]]",
+        "Find the first bit set to 0 or 1",
+        "start and end are byte positions, or bit positions with BIT, and negative values count "
+        "from the end. Looking for a 0 with no end given, a string of all ones answers with the "
+        "position just past it.",
+        "(integer) the bit position, or -1 if there is none",
+        ["BITPOS flags 1", "BITPOS flags 0 2 -1"],
+    ),
+    _c(
+        "BITFIELD", "BITFIELD key [GET type offset] [SET type offset value] "
+        "[INCRBY type offset increment] [OVERFLOW WRAP|SAT|FAIL]",
+        "Read and write integers inside a string",
+        "type is i1 to i64 or u1 to u63. offset is in bits, or #N for N times the width. "
+        "OVERFLOW applies to the SET and INCRBY operations after it, and WRAP is the default.",
+        "(array) one value per operation: GET the value, SET the old value, INCRBY the new one, "
+        "or nil where FAIL refused it",
+        ["BITFIELD stats SET u8 0 200", "BITFIELD stats OVERFLOW SAT INCRBY u8 0 100"],
+    ),
     # ------------------------------------------------------------ hyperloglog
     _c(
         "PFADD", "PFADD key [element ...]",
@@ -818,7 +837,7 @@ FAMILIES = {
     "SETS": ("Set Commands", ("SADD", "SREM", "SMEMBERS", "SISMEMBER", "SCARD", "SINTER", "SUNION", "SDIFF", "SPOP")),
     "HASHES": ("Hash Commands", ("HSET", "HGET", "HGETALL", "HDEL", "HLEN", "HEXISTS", "HMGET", "HKEYS", "HVALS", "HINCRBY")),
     "ZSETS": ("Sorted Set Commands", ("ZADD", "ZRANGE", "ZREM", "ZSCORE", "ZRANK", "ZCARD", "ZREVRANGE", "ZRANGEBYSCORE", "ZINCRBY")),
-    "BITMAPS": ("Bitmap Commands", ("SETBIT", "GETBIT", "BITCOUNT", "BITOP")),
+    "BITMAPS": ("Bitmap Commands", ("SETBIT", "GETBIT", "BITCOUNT", "BITOP", "BITPOS", "BITFIELD")),
     "HYPERLOGLOG": ("HyperLogLog Commands", ("PFADD", "PFCOUNT", "PFMERGE")),
     "STREAMS": ("Stream Commands", ("XADD", "XLEN", "XRANGE", "XREVRANGE", "XREAD", "XDEL", "XTRIM")),
     "GROUPS": ("Consumer Group Commands", ("XGROUP", "XREADGROUP", "XACK", "XPENDING", "XCLAIM", "XAUTOCLAIM", "XINFO")),
