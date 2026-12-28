@@ -19,7 +19,7 @@ from kedis_python.textcodec import to_bytes
 DOCS = Path(__file__).resolve().parent.parent / "docs" / "commands.md"
 
 FAMILIES = {
-    "lists": ["LPUSH", "RPUSH", "LPOP", "RPOP", "BLPOP", "LRANGE", "LLEN", "LINDEX", "LSET", "LTRIM", "LINSERT", "LREM"],
+    "lists": ["LPUSH", "RPUSH", "LPOP", "RPOP", "BLPOP", "BRPOP", "LRANGE", "LLEN", "LINDEX", "LSET", "LTRIM", "LINSERT", "LREM"],
     "sets": ["SADD", "SREM", "SMEMBERS", "SISMEMBER", "SCARD", "SINTER", "SUNION", "SDIFF", "SPOP"],
     "hashes": ["HSET", "HGET", "HGETALL", "HDEL", "HLEN", "HEXISTS", "HMGET", "HKEYS", "HVALS", "HINCRBY"],
     "sorted sets": ["ZADD", "ZRANGE", "ZREM", "ZSCORE", "ZRANK", "ZCARD", "ZREVRANGE", "ZRANGEBYSCORE", "ZINCRBY"],

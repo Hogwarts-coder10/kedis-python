@@ -190,7 +190,7 @@ class SkipList:
         if start < 0:
             start = max(0, length + start)
         if stop < 0:
-            stop = max(0, length + stop)
+            stop = length + stop
 
         # 2. Bounds checking
         if start > stop or start >= length:

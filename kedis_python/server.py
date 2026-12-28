@@ -458,7 +458,7 @@ async def wait_for_stream_data(session, block_ms: int, attempt, forward: bool = 
 
 
 async def blocking_blpop(session, tokens: list):
-    """Runs BLPOP, waiting if every list is empty. Returns the reply (None = nil)."""
+    """Runs BLPOP or BRPOP, waiting if every list is empty. Returns the reply (None = nil)."""
     try:
         keys, timeout = parse_blpop(tokens)
     except ValueError as e:
@@ -469,6 +469,7 @@ async def blocking_blpop(session, tokens: list):
     wake = loop.create_future()
     blocked = BlockedPop(
         keys,
+        pop=tokens[0].upper()[1:],
         alive=lambda: not (session.reader.at_eof() or session.writer.is_closing()),
         wake=lambda: loop.call_soon_threadsafe(_resolve, wake),
     )
@@ -477,7 +478,7 @@ async def blocking_blpop(session, tokens: list):
             reply, queued = await apply_in_order(
                 lambda: global_handler.blpop_attempt(blocked),
                 lambda out: global_handler.replication_payloads(tokens, out, []),
-                "BLPOP",
+                tokens[0].upper(),
             )
         await drain_broadcast(queued)
         if reply is not None:
@@ -858,21 +859,21 @@ class AsyncKedisSession:
 
     async def handle_watch(self, tokens: list):
         if self.in_transaction:
-            await self.send(b"-ERR WATCH inside MULTI is not allowed\r\n")
+            await self.send(b"-ERR WATCH inside MULTI is not allowed\n")
             return
         if len(tokens) < 2:
-            await self.send(b"-ERR wrong number of arguments for 'watch'\r\n")
+            await self.send(b"-ERR wrong number of arguments for 'watch'\n")
             return
 
         # Lock in the current version of the requested keys
         for key in tokens[1:]:
             current_ver = getattr(global_store, "_versions", {}).get(key, 0)
             self.watched_keys[key] = current_ver
-        await self.send(b"+OK\r\n")
+        await self.send(b"+OK\n")
 
     async def handle_unwatch(self, tokens: list):
         self.watched_keys.clear()
-        await self.send(b"+OK\r\n")
+        await self.send(b"+OK\n")
 
     def _reset_queue(self):
         self.tx_queue = []
@@ -909,30 +910,30 @@ class AsyncKedisSession:
                 await self.send(b"+OK\n")
                 return
         await self.send(
-            b"-ERR MULTI queue limit reached; EXEC will abort the transaction\r\n"
+            b"-ERR MULTI queue limit reached; EXEC will abort the transaction\n"
         )
 
     async def handle_multi(self, tokens: list):
         if self.in_transaction:
-            await self.send(b"-ERR MULTI calls are not nested\r\n")
+            await self.send(b"-ERR MULTI calls are not nested\n")
         else:
             self.in_transaction = True
             self._reset_queue()
-            await self.send(b"+OK\r\n")
+            await self.send(b"+OK\n")
 
     async def handle_discard(self, tokens: list):
         if not getattr(self, "in_transaction", False):
-            await self.send(b"-ERR DISCARD without MULTI\r\n")
+            await self.send(b"-ERR DISCARD without MULTI\n")
             return
 
         self.in_transaction = False
         self._reset_queue()
         self.watched_keys.clear()  # Discarding also clears watched keys
-        await self.send(b"+OK\r\n")
+        await self.send(b"+OK\n")
 
     async def handle_exec(self, tokens: list):
         if not getattr(self, "in_transaction", False):
-            await self.send(b"-ERR EXEC without MULTI\r\n")
+            await self.send(b"-ERR EXEC without MULTI\n")
             return
 
         #  OPTIMISTIC LOCK CHECK
@@ -953,7 +954,7 @@ class AsyncKedisSession:
         if self.tx_overflowed:
             self._reset_queue()
             await self.send(
-                b"-EXECABORT Transaction discarded: the MULTI queue limit was exceeded\r\n"
+                b"-EXECABORT Transaction discarded: the MULTI queue limit was exceeded\n"
             )
             return
 
@@ -965,7 +966,7 @@ class AsyncKedisSession:
         ):
             self._reset_queue()
             await self.send(
-                b"-EXECABORT Transaction discarded: writes are refused on a read-only replica\r\n"
+                b"-EXECABORT Transaction discarded: writes are refused on a read-only replica\n"
             )
             return
 
@@ -1100,10 +1101,10 @@ class AsyncKedisSession:
                             stop_replication()
                             server_role = "master"
                             global_handler.refuse_blocking(False)
-                            await self.send(b"+OK Engine promoted to Leader\r\n")
+                            await self.send(b"+OK Engine promoted to Leader\n")
                         else:
                             start_replication(r_host, int(r_port))
-                            await self.send(b"+OK Replica handshake initiated\r\n")
+                            await self.send(b"+OK Replica handshake initiated\n")
 
                         # 🚀 FIX: Slicing
                         pos += consumed
@@ -1206,7 +1207,7 @@ class AsyncKedisSession:
 
                         queued = None
                         forwards = None
-                        if cmd == "BLPOP":
+                        if cmd in ("BLPOP", "BRPOP"):
                             response, records = await blocking_blpop(self, tokens), []
                             forwards = []  # sent by whichever command popped
                         elif cmd == "XREAD":

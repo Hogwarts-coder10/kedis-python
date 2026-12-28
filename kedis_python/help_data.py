@@ -143,6 +143,13 @@ _ENTRIES = [
         ["BLPOP jobs 5", "BLPOP urgent jobs 0"],
     ),
     _c(
+        "BRPOP", "BRPOP key [key ...] timeout",
+        "Pop from the tail of a list, waiting for one if all are empty",
+        "BLPOP, but taking from the tail. The two share one queue of waiting clients.",
+        "(array) the key and the element, or nil on timeout",
+        ["BRPOP jobs 5"],
+    ),
+    _c(
         "RPOP", "RPOP key",
         "Remove and return the last element",
         "Takes the element at the tail. There is no COUNT argument. A list that loses its last "
@@ -424,10 +431,10 @@ _ENTRIES = [
         ["GETBIT flags 7"],
     ),
     _c(
-        "BITCOUNT", "BITCOUNT key [start end]",
+        "BITCOUNT", "BITCOUNT key [start end [BYTE|BIT]]",
         "Count the bits set to 1",
-        "With a range, start and end are byte positions (inclusive), not bit offsets, and "
-        "negative values count from the end. Give both or neither.",
+        "With a range, start and end are inclusive byte positions, or bit positions with BIT, "
+        "and negative values count from the end. Give both or neither.",
         "(integer) the number of set bits, 0 if the key doesn't exist",
         ["BITCOUNT flags", "BITCOUNT flags 0 0"],
     ),
@@ -842,7 +849,7 @@ COMMAND_ALIASES = {"CLS": "CLEAR", "QUIT": "EXIT"}
 FAMILIES = {
     "STRINGS": ("String Commands", ("SET", "GET")),
     "KEYSPACE": ("Keys & Expiration", ("DEL", "EXISTS", "TYPE", "KEYS", "EXPIRE", "TTL", "FLUSHALL")),
-    "LISTS": ("List Commands", ("LPUSH", "RPUSH", "LPOP", "RPOP", "BLPOP", "LRANGE", "LLEN", "LINDEX", "LSET", "LTRIM", "LINSERT", "LREM")),
+    "LISTS": ("List Commands", ("LPUSH", "RPUSH", "LPOP", "RPOP", "BLPOP", "BRPOP", "LRANGE", "LLEN", "LINDEX", "LSET", "LTRIM", "LINSERT", "LREM")),
     "SETS": ("Set Commands", ("SADD", "SREM", "SMEMBERS", "SISMEMBER", "SCARD", "SINTER", "SUNION", "SDIFF", "SPOP")),
     "HASHES": ("Hash Commands", ("HSET", "HGET", "HGETALL", "HDEL", "HLEN", "HEXISTS", "HMGET", "HKEYS", "HVALS", "HINCRBY")),
     "ZSETS": ("Sorted Set Commands", ("ZADD", "ZRANGE", "ZREM", "ZSCORE", "ZRANK", "ZCARD", "ZREVRANGE", "ZRANGEBYSCORE", "ZINCRBY")),

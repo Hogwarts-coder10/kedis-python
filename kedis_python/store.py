@@ -1511,8 +1511,12 @@ class KedisStore:
     def hget(self, key: str, field: str) -> Optional[str]:
         self._evict_if_expired(key)
         self._touch_read(key)
-        if key not in self._data or not isinstance(self._data[key], dict):
+        if key not in self._data:
             return None
+        if not isinstance(self._data[key], dict):
+            raise TypeError(
+                "WRONGTYPE Operation against a key holding the wrong kind of value"
+            )
         return self._data[key].get(field)
 
     def hgetall(self, key: str) -> dict:
@@ -1711,26 +1715,34 @@ class KedisStore:
         return 1 if (raw_bytes[byte_index] & mask) else 0
 
     def bitcount(
-        self, key: str, start: Optional[int] = None, end: Optional[int] = None
+        self,
+        key: str,
+        start: Optional[int] = None,
+        end: Optional[int] = None,
+        by_bit: bool = False,
     ) -> int:
         self._evict_if_expired(key)
         self._touch_read(key)
         raw_bytes = self._get_bitmap_bytes(key)
-        length = len(raw_bytes)
+        if start is None:
+            return int.from_bytes(raw_bytes, "big").bit_count() if raw_bytes else 0
 
-        if start is None and end is None:
-            window = raw_bytes
-        else:
-            start = 0 if start is None else start
-            end = length - 1 if end is None else end
-            if start < 0:
-                start = max(0, length + start)
-            if end < 0:
-                end = max(0, length + end)
-            end = min(end, length - 1)
-            window = raw_bytes[start : end + 1] if start <= end and length else []
+        total = len(raw_bytes) * (8 if by_bit else 1)
+        if start < 0 and end < 0 and start > end:
+            return 0
+        if start < 0:
+            start = max(0, total + start)
+        if end < 0:
+            end = max(0, total + end)
+        end = min(end, total - 1)
+        if start > end:
+            return 0
 
-        return sum(bin(b).count("1") for b in window)
+        unit = 1 if by_bit else 8
+        low, high = start * unit, end * unit + unit - 1
+        window = raw_bytes[low // 8 : high // 8 + 1]
+        value = int.from_bytes(window, "big") >> (7 - high % 8)
+        return (value & ((1 << (high - low + 1)) - 1)).bit_count()
 
     def bitpos(
         self,

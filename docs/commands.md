@@ -167,6 +167,11 @@ Pops from the head of the first of these lists that has an element. If all are e
 * **Returns:** `(array)` The key and the element, or `nil` on timeout.
 * **Example:** `BLPOP jobs 5`
 
+### `BRPOP key [key ...] timeout`
+`BLPOP`, but taking from the tail. The two share one queue of waiting clients, and the AOF and followers record a plain `RPOP`.
+* **Returns:** `(array)` The key and the element, or `nil` on timeout.
+* **Example:** `BRPOP jobs 5`
+
 ---
 
 ## 🎯 Sets
@@ -384,8 +389,8 @@ Sets the bit at `offset` (0 or more) to `bit` (`0` or `1`), extending the string
 * **Returns:** `(integer)` The bit at `offset`. A missing key, or an offset past the end, reads as `0`.
 * **Example:** `GETBIT flags 7`
 
-### `BITCOUNT key [start end]`
-Counts the bits set to 1. With a range, `start` and `end` are **byte** positions (inclusive, not bit offsets), and negative values count from the end. Give both or neither.
+### `BITCOUNT key [start end [BYTE|BIT]]`
+Counts the bits set to 1. With a range, `start` and `end` are inclusive byte positions, or bit positions with `BIT`, and negative values count from the end. Give both or neither.
 * **Returns:** `(integer)` The number of set bits, `0` if the key doesn't exist.
 * **Example:** `BITCOUNT flags 0 0`
 

@@ -8,11 +8,16 @@
 - Sorted set commands `ZREM`, `ZSCORE`, `ZRANK`, `ZCARD`, `ZREVRANGE`, `ZRANGEBYSCORE` and `ZINCRBY`.
 - List commands `LLEN`, `LINDEX`, `LSET`, `LTRIM`, `LINSERT` and `LREM`.
 - Bitmap commands `BITPOS` and `BITFIELD`.
-- `BLPOP`.
+- `BLPOP` and `BRPOP`.
+- `BITCOUNT` takes `BYTE` or `BIT` ranges.
 
 ### Fixed
 - Sorted set scores are no longer rounded to six digits. `ZRANGE ... WITHSCORES` showed rounded values, and `COMPACT` wrote them to the AOF, so scores changed after a restart (`1798284239` became `1798280000`). Scores already rounded by a compaction cannot be recovered.
 - After a restart, a list or set emptied by `LPOP`, `RPOP` or `SREM` no longer leaves its expiry behind, which a new key with the same name would inherit.
+- `HGET` on a key that is not a hash answers `WRONGTYPE` instead of nil.
+- `ZRANGE` with a stop before the first member, such as `0 -100`, is empty.
+- `BITCOUNT` with two negative indexes in the wrong order answers 0.
+- Replies to `MULTI`, `WATCH` and related commands no longer carry a stray `\r`.
 - `SETBIT` and `GETBIT` reject bit offsets of 2^32 and above, as Redis does; a huge offset could exhaust memory. A larger offset already in an AOF is skipped on restart.
 - Bitmap commands use about an eighth of the temporary memory they did.
 

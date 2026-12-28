@@ -101,6 +101,7 @@ def aliased_paths(reply, owned) -> list:
 # Commands whose reply can be a container, with arguments that make them return one.
 AUDITED = {
     "BLPOP": [["l", "0"]],
+    "BRPOP": [["l", "0"]],
     "BITFIELD": [["s", "GET", "u8", "0"]],
     "KEYS": [[]],
     "LRANGE": [["l", "0", "-1"]],

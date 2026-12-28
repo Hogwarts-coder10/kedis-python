@@ -19,7 +19,8 @@ class BlockedPop:
     `wake` rouses it; both may be called from any thread. Everything else is
     read and written under the engine lock."""
 
-    def __init__(self, keys: list, alive, wake):
+    def __init__(self, keys: list, alive, wake, pop: str = "LPOP"):
+        self.pop = pop  # "LPOP" for BLPOP, "RPOP" for BRPOP
         self.keys = keys
         self.alive = alive
         self.wake = wake
@@ -29,7 +30,7 @@ class BlockedPop:
 def parse_blpop(tokens: list) -> tuple:
     """(keys, timeout in seconds, 0 meaning for ever)."""
     if len(tokens) < 3:
-        raise ValueError("wrong number of arguments for 'blpop' command")
+        raise ValueError(f"wrong number of arguments for '{tokens[0].lower()}' command")
     text = tokens[-1]
     try:
         timeout = float(text) if text == text.strip() and "_" not in text else None
@@ -85,6 +86,7 @@ class CommandHandler:
             "RPUSH": self._handle_rpush,
             "LPOP": self._handle_lpop,
             "BLPOP": self._handle_blpop,
+            "BRPOP": self._handle_blpop,
             "RPOP": self._handle_rpop,
             "SADD": self._handle_sadd,
             "SMEMBERS": self._handle_smembers,
@@ -164,6 +166,7 @@ class CommandHandler:
             "LPOP",
             "RPOP",
             "BLPOP",
+            "BRPOP",
             "LSET",
             "LTRIM",
             "LINSERT",
@@ -327,16 +330,17 @@ class CommandHandler:
     # can take an element from under them.
     # ---------------------------------------------------------
 
-    def _pop_first(self, keys: list):
+    def _pop_first(self, keys: list, pop: str):
         """[key, value] from the first key with an element, or None."""
+        take = self.store.lpop if pop == "LPOP" else self.store.rpop
         for key in keys:
-            value = self.store.lpop(key)  # raises TypeError on a wrong type
+            value = take(key)  # raises TypeError on a wrong type
             if value is not None:
                 return [self._data(key), self._data(value)]
         return None
 
     def _serve_blocked(self) -> list:
-        """The caller holds the engine lock. Returns the LPOPs it performed."""
+        """The caller holds the engine lock. Returns the pops it performed."""
         records = []
         waiting = []
         for blocked in self._blocked_pops:
@@ -344,11 +348,11 @@ class CommandHandler:
                 continue  # gone: its element stays for the next one
             for key in blocked.keys:
                 try:
-                    blocked.reply = self._pop_first([key])
+                    blocked.reply = self._pop_first([key], blocked.pop)
                 except TypeError:
                     continue  # that key holds something else now
                 if blocked.reply is not None:
-                    records.append(["LPOP", key])
+                    records.append([blocked.pop, key])
                     blocked.wake()
                     break
             else:
@@ -363,7 +367,7 @@ class CommandHandler:
             if self._blocking_refused:
                 return "-ERR UNBLOCKED this server is now a read-only replica"
             try:
-                reply = self._pop_first(blocked.keys)
+                reply = self._pop_first(blocked.keys, blocked.pop)
             except TypeError as e:
                 return f"-ERR {e}"
             if reply is None:
@@ -594,7 +598,7 @@ class CommandHandler:
         # the waiting outside it (see blpop_attempt).
         try:
             keys, _ = parse_blpop(tokens)
-            return self._pop_first(keys)
+            return self._pop_first(keys, tokens[0].upper()[1:])
         except (ValueError, TypeError) as e:
             return f"-ERR {e}"
 
@@ -925,14 +929,18 @@ class CommandHandler:
             return f"-ERR {str(e)}"
 
     def _handle_bitcount(self, tokens: list[str]):
-        if len(tokens) not in (2, 4):
+        if len(tokens) < 2:
             return "-ERR wrong number of arguments for 'bitcount' command"
+        if len(tokens) not in (2, 4, 5):
+            return "-ERR syntax error"
         try:
-            if len(tokens) == 4:
-                start = int(tokens[2])
-                end = int(tokens[3])
-                return self.store.bitcount(tokens[1], start, end)
-            return self.store.bitcount(tokens[1])
+            if len(tokens) == 2:
+                return self.store.bitcount(tokens[1])
+            start, end = _strict_int(tokens[2]), _strict_int(tokens[3])
+            unit = tokens[4].upper() if len(tokens) == 5 else "BYTE"
+            if unit not in ("BYTE", "BIT"):
+                return "-ERR syntax error"
+            return self.store.bitcount(tokens[1], start, end, unit == "BIT")
         except ValueError:
             return "-ERR value is not an integer or out of range"
         except TypeError as e:
@@ -1642,11 +1650,12 @@ class CommandHandler:
             return [r if r[0] == "DEL" else ["XGAPPLY", *r] for r in records]
         if tokens and tokens[0].upper() == "SPOP":
             return records  # an SREM of the members picked here, if any
-        if tokens and tokens[0].upper() == "BLPOP":
+        if tokens and tokens[0].upper() in ("BLPOP", "BRPOP"):
             # A follower must never block: it is told what was popped.
-            return [["LPOP", response[0]]] if isinstance(response, list) else []
-        # DELs for evicted keys, and LPOPs that served blocked clients.
-        evicted = [r for r in records if r[0] in ("DEL", "LPOP")]
+            pop = tokens[0].upper()[1:]
+            return [[pop, response[0]]] if isinstance(response, list) else []
+        # DELs for evicted keys, and pops that served blocked clients.
+        evicted = [r for r in records if r[0] in ("DEL", "LPOP", "RPOP")]
         return [self.replication_tokens(tokens, response), *evicted]
 
     def run_housekeeping(self) -> dict:
