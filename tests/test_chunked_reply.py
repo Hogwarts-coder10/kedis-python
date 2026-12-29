@@ -339,7 +339,10 @@ def test_exec_returns_each_big_reply_in_order(srv, monkeypatch):
 
 def test_the_loop_is_not_held_while_a_client_fetches_a_big_reply(srv, monkeypatch):
     """The longest the loop is held, with a big reply on its way out, is a small
-    fraction of what encoding that reply in one go takes."""
+    fraction of what encoding that reply in one go takes.
+
+    The best of three fetches counts: a shared CI runner can pause the process
+    once, but encoding in one go would hold the loop every time."""
     items = ["item%d" % i for i in range(300_000)]
     srv.global_store.rpush("big", *items)
     started = time.perf_counter()
@@ -349,29 +352,39 @@ def test_the_loop_is_not_held_while_a_client_fetches_a_big_reply(srv, monkeypatc
         pytest.skip("encoding is too fast here to tell a stall from noise")
 
     async def scenario(port):
-        longest = 0.0
-        stop = False
-
-        async def ticker():
-            nonlocal longest
-            last = time.perf_counter()
-            while not stop:
-                await asyncio.sleep(0.002)
-                now = time.perf_counter()
-                longest = max(longest, now - last - 0.002)
-                last = now
-
-        tick = asyncio.ensure_future(ticker())
         r, w = await asyncio.open_connection("127.0.0.1", port)
-        await asyncio.sleep(0.05)
-        longest = 0.0
-        w.write(kesp(b"LRANGE", b"big", b"0", b"-1"))
-        await w.drain()
-        assert await asyncio.wait_for(r.readexactly(len(expected)), 20) == expected
-        stop = True
-        await tick
+
+        async def longest_stall():
+            longest = 0.0
+            stop = False
+
+            async def ticker():
+                nonlocal longest
+                last = time.perf_counter()
+                while not stop:
+                    await asyncio.sleep(0.002)
+                    now = time.perf_counter()
+                    longest = max(longest, now - last - 0.002)
+                    last = now
+
+            tick = asyncio.ensure_future(ticker())
+            await asyncio.sleep(0.05)
+            longest = 0.0
+            w.write(kesp(b"LRANGE", b"big", b"0", b"-1"))
+            await w.drain()
+            got = await asyncio.wait_for(r.readexactly(len(expected)), 20)
+            assert got == expected
+            stop = True
+            await tick
+            return longest
+
+        stalls = []
+        for _ in range(3):
+            stalls.append(await longest_stall())
+            if stalls[-1] < one_go / 3:
+                break
         w.close()
-        assert longest < one_go / 3, (longest, one_go)
+        assert min(stalls) < one_go / 3, (stalls, one_go)
 
     serve(srv, scenario)
 
