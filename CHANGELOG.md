@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Removed
+- Unused scripts, including `kedis_python.benchmark_asyncio` and `kedis_python.simulator`, which shipped in the package.
+
+### Fixed
+- `python -m kedis_python.benchmark` hung without sending a complete command. It now uses KESP framing, checks each reply, reports latency and takes options.
+
 ## 0.5.0 — 2026-12-29
 
 The commands that the hash, set, sorted set, list and bitmap families were missing, including blocking pops, and fixes for rounded scores and leftover expiries.

@@ -1,65 +1,95 @@
+"""Load test for a running server: python -m kedis_python.benchmark --help
+
+Each client is one thread and one connection, sending a SET then a GET and
+waiting for each reply. The keys start with "bench:" and are deleted afterwards.
+On a server near its key cap, they can still evict other keys.
+"""
+
+import argparse
 import socket
+import sys
 import threading
 import time
 
-from rich.console import Console
+from .parser import IncompleteReply, KESPDecoder, KESPEncoder
 
-console = Console()
-
-HOST = "127.0.0.1"
-PORT = 6379
-THREADS = 10
-REQUESTS_PER_THREAD = 5000
+KEYS_PER_CLIENT = 10
 
 
-def hammer_server(thread_id):
-    """Simulates a ruthless client hammering the database."""
+def call(sock: socket.socket, buffer: bytearray, *command: str):
+    """Sends one command and returns its decoded reply."""
+    sock.sendall(KESPEncoder.encode(list(command)))
+    while True:
+        try:
+            value, used = KESPDecoder.decode(bytes(buffer))
+        except IncompleteReply:
+            chunk = sock.recv(65536)
+            if not chunk:
+                raise ConnectionError("the server closed the connection")
+            buffer += chunk
+            continue
+        del buffer[:used]
+        return value
+
+
+def _client(number: int, args, latencies: list, failures: list) -> None:
+    payload = "x" * args.size
+    keys = [f"bench:{number}:{n}" for n in range(KEYS_PER_CLIENT)]
+    buffer = bytearray()
     try:
-        s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        s.connect((HOST, PORT))
-
-        for i in range(REQUESTS_PER_THREAD):
-            # Write phase
-            cmd_set = f"SET stress_key_{thread_id}_{i} payload_data_{i}"
-            s.sendall(cmd_set.encode("utf-8"))
-            s.recv(1024)  # Wait for +OK
-
-            # Read phase
-            cmd_get = f"GET stress_key_{thread_id}_{i}"
-            s.sendall(cmd_get.encode("utf-8"))
-            s.recv(1024)
-
-        s.close()
-    except Exception as e:
-        console.print(f"[red]Thread {thread_id} crashed: {e}[/red]")
+        with socket.create_connection((args.host, args.port), timeout=10) as sock:
+            for i in range(args.requests):
+                key = keys[i % KEYS_PER_CLIENT]
+                for command, expected in (
+                    (("SET", key, payload), "OK"),
+                    (("GET", key), payload),
+                ):
+                    start = time.perf_counter()
+                    reply = call(sock, buffer, *command)
+                    latencies.append(time.perf_counter() - start)
+                    if str(reply).lstrip("+") != expected:
+                        raise ValueError(f"{command[0]} answered {str(reply)[:80]!r}")
+            call(sock, buffer, "DEL", *keys)
+    except (OSError, ValueError) as e:
+        failures.append(f"client {number}: {e}")
 
 
-def run_stress_test():
-    console.print(f"[bold cyan]🏎️ KEDIS WIND TUNNEL ONLINE[/bold cyan]")
-    console.print(f"Target: {HOST}:{PORT}")
-    console.print(f"Threads: {THREADS}")
-    console.print(f"Total Operations: {THREADS * REQUESTS_PER_THREAD * 2:,}\n")
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(description="Load test a running Kedis server.")
+    parser.add_argument("--host", default="127.0.0.1")
+    parser.add_argument("--port", type=int, default=6379)
+    parser.add_argument("--clients", type=int, default=10)
+    parser.add_argument("--requests", type=int, default=5000, help="SET+GET pairs each")
+    parser.add_argument("--size", type=int, default=16, help="value size in bytes")
+    args = parser.parse_args(argv)
+    if min(args.clients, args.requests) < 1 or args.size < 1:
+        parser.error("--clients, --requests and --size must be at least 1")
 
-    threads = []
-    start_time = time.time()
+    latencies: list = []
+    failures: list = []
+    threads = [
+        threading.Thread(target=_client, args=(n, args, latencies, failures))
+        for n in range(args.clients)
+    ]
+    start = time.perf_counter()
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    elapsed = time.perf_counter() - start
 
-    # Unleash the swarm
-    for i in range(THREADS):
-        t = threading.Thread(target=hammer_server, args=(i,))
-        threads.append(t)
-        t.start()
-
-    for t in threads:
-        t.join()
-
-    duration = time.time() - start_time
-    total_ops = THREADS * REQUESTS_PER_THREAD * 2
-    rps = total_ops / duration
-
-    console.print("[bold green]🏁 STRESS TEST COMPLETE[/bold green]")
-    console.print(f"Time Elapsed: [yellow]{duration:.2f} seconds[/yellow]")
-    console.print(f"Throughput:   [bold blue]{rps:,.0f} Requests/Second[/bold blue]")
+    for failure in failures:
+        print(failure, file=sys.stderr)
+    if not latencies:
+        return 1
+    latencies.sort()
+    print(f"{len(latencies):,} requests in {elapsed:.2f} s")
+    print(f"{len(latencies) / elapsed:,.0f} requests/s")
+    for percent in (50, 99):
+        value = latencies[(len(latencies) - 1) * percent // 100] * 1000
+        print(f"p{percent} latency: {value:.2f} ms")
+    return 1 if failures else 0
 
 
 if __name__ == "__main__":
-    run_stress_test()
+    sys.exit(main())

@@ -28,13 +28,8 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements-dev.txt
           pip install -e .
-      # test_kesp.py and test_kesp2.py are scripts that talk to a server already
-      # running on port 6379, not tests: pytest would fail collecting them.
       - name: Test
-        run: >
-          python -m pytest tests -q
-          --ignore=tests/test_kesp.py
-          --ignore=tests/test_kesp2.py
+        run: python -m pytest tests -q
 
   package:
     runs-on: ubuntu-latest
