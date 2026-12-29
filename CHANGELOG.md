@@ -6,6 +6,10 @@
 - Unused scripts, including `kedis_python.benchmark_asyncio` and `kedis_python.simulator`, which shipped in the package.
 
 ### Fixed
+- Writing to a key after it expired could stop the server from restarting, or bring the old data back. The expiry is now logged. Logs already affected by the first problem load again; see the note below.
+- `COMPACT` no longer makes an expired key permanent.
+
+  Note: in a log written by an older version, a key recreated with the **same type** after expiring cannot be told apart from one written before the expiry. It may come back with the old data and expiry.
 - `python -m kedis_python.benchmark` hung without sending a complete command. It now uses KESP framing, checks each reply, reports latency and takes options.
 
 ## 0.5.0 — 2026-12-29

@@ -463,12 +463,20 @@ class KedisStore:
                 pass
 
     def _evict_if_expired(self, key: str) -> bool:
-        """Helper to passively check and evict an expired key. Returns True if evicted."""
+        """Helper to passively check and evict an expired key. Returns True if evicted.
+
+        The removal is logged, so that replay does not apply later writes on top
+        of the dead key. It is not forwarded: followers expire keys themselves.
+        Replay never expires anything, because it runs later than the writes did.
+        """
+        if getattr(self, "_is_recovering", False):
+            return False
         if key in self._expires:
             if time.time() >= self._expires[key]:
                 del self._data[key]
                 del self._expires[key]
                 self._lru_invalidate(key)  # keep cache coherent
+                self._log_operation("DEL", key)
                 return True
         return False
 
@@ -852,6 +860,32 @@ class KedisStore:
             f.flush()
             os.fsync(f.fileno())
 
+    def _drop_if_replaced(self, cmd: str, key: str) -> None:
+        """Older logs have no DEL for a key that expired while the server ran.
+        A write of another type to such a key proves it was gone by then, so
+        replay starts the key afresh instead of failing on the old value."""
+        kinds = {
+            "LPUSH": deque,
+            "RPUSH": deque,
+            "SADD": set,
+            "HSET": dict,
+            "ZADD": SkipList,
+            "SETBIT": str,
+            "BITFIELD": str,
+            "PFADD": HyperLogLog,
+            "PFMERGE": HyperLogLog,
+            "XADD": Stream,
+            "XADDB64": Stream,
+        }
+        kind = kinds.get(cmd)
+        if kind is None or key not in self._data:
+            return
+        expired = self._expires.get(key, float("inf")) <= time.time()
+        if expired and not isinstance(self._data[key], kind):
+            del self._data[key]
+            del self._expires[key]
+            self._lru_invalidate(key)
+
     def recover_from_aof(self) -> int:
         """Replays the log. Returns how many records it held."""
         if not os.path.exists(self.aof_filename):
@@ -864,6 +898,9 @@ class KedisStore:
                     continue
                 replayed += 1
                 cmd = tokens[0].upper()
+
+                if len(tokens) >= 2:
+                    self._drop_if_replaced(cmd, tokens[1])
 
                 if cmd == "SET" and len(tokens) >= 3:
                     self._data[tokens[1]] = " ".join(tokens[2:])
@@ -1175,8 +1212,9 @@ class KedisStore:
                         emit("SET", key, str(value))
 
                 for key, exp_time in self._expires.items():
-                    if exp_time > time.time():
-                        emit("EXPIREAT", key, exp_time)
+                    # A past time is kept too: without it, a key that expired
+                    # but was not yet removed would come back for good.
+                    emit("EXPIREAT", key, exp_time)
 
                 f.flush()
                 os.fsync(f.fileno())
