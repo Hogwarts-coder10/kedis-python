@@ -1,6 +1,10 @@
 # Changelog
 
-## 0.5.0 — unreleased
+## 0.5.0 — 2026-12-29
+
+The commands that the hash, set, sorted set, list and bitmap families were missing, including blocking pops, and fixes for rounded scores and leftover expiries.
+
+Upgrading: upgrade followers before their leader. An older follower does not know the new write commands, such as `HDEL` or `ZREM`, so its data would fall behind. For the same reason, do not downgrade while the AOF holds them.
 
 ### Added
 - Hash commands `HDEL`, `HLEN`, `HEXISTS`, `HMGET`, `HKEYS`, `HVALS` and `HINCRBY`.
