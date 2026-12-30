@@ -3,6 +3,10 @@
 </p>
 
 # 🚀 Kedis-Python
+[![PyPI version](https://img.shields.io/pypi/v/kedis-python.svg)](https://pypi.org/project/kedis-python/)
+[![Python versions](https://img.shields.io/pypi/pyversions/kedis-python.svg)](https://pypi.org/project/kedis-python/)
+[![PyPI downloads](https://img.shields.io/pypi/dm/kedis-python.svg)](https://pypi.org/project/kedis-python/)
+[![License](https://img.shields.io/github/license/Hogwarts-coder10/kedis-python.svg)](https://github.com/Hogwarts-coder10/kedis-python/blob/main/LICENSE)
 
 **A Redis-inspired in-memory datastore built in pure Python to explore storage engines, networking, persistence, caching, and systems architecture.**
 
