@@ -368,7 +368,7 @@ The original Kedis core routing engine used a Global Mutex Lock to serialize acc
 
 # ⚠ Known Limitations
 
-Kedis is an educational systems project and is **not intended for production use**.
+Kedis is an experimental systems project and is **not intended for production use**.
 
 Current limitations include:
 
