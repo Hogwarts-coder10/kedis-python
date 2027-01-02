@@ -727,10 +727,16 @@ class KedisStore:
         self._touch_read(key)
         return 1 if key in self._data else 0
 
+    def expiry_of(self, key: str) -> Optional[float]:
+        """The unix time at which `key` expires, or None."""
+        return self._expires.get(key)
+
     def set_expire(self, key: str, seconds: int) -> int:
+        return self.set_expire_at(key, time.time() + seconds)
+
+    def set_expire_at(self, key: str, absolute_expire_time: float) -> int:
         if self._evict_if_expired(key) or key not in self._data:
             return 0
-        absolute_expire_time = time.time() + seconds
         self._log_operation("EXPIREAT", key, absolute_expire_time)
         self._expires[key] = absolute_expire_time
         return 1

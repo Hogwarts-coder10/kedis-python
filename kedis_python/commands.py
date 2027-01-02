@@ -148,6 +148,7 @@ class CommandHandler:
             "XAUTOCLAIM": self._handle_xautoclaim,
             "XINFO": self._handle_xinfo,
             "XGAPPLY": self._handle_xgapply,  # internal: replication only
+            "EXPIREAT": self._handle_expireat,  # internal: replication only
         }
 
     @property
@@ -159,6 +160,7 @@ class CommandHandler:
         return {
             "SET",
             "DEL",
+            "EXPIRE",
             "EXPIREAT",
             "FLUSHALL",
             "LPUSH",
@@ -201,7 +203,7 @@ class CommandHandler:
     )
 
     # Dispatchable, but never meant for a person to type (replication only).
-    INTERNAL_COMMANDS = frozenset({"XGAPPLY"})
+    INTERNAL_COMMANDS = frozenset({"XGAPPLY", "EXPIREAT"})
 
     @property
     def public_commands(self) -> list[str]:
@@ -302,7 +304,7 @@ class CommandHandler:
 
         try:
             try:
-                if cmd == "XGAPPLY" and client_socket is not None:
+                if cmd in self.INTERNAL_COMMANDS and client_socket is not None:
                     # Internal replication command: a network client
                     # must not be able to write raw group records.
                     result = f"-ERR unknown command '{cmd}'"
@@ -471,6 +473,18 @@ class CommandHandler:
         except ValueError:
             return "-ERR value is not an integer or out of range"
         return self.store.set_expire(tokens[1], seconds)
+
+    def _handle_expireat(self, tokens: list[str]):
+        """Internal: EXPIREAT key unix-time. What a leader forwards for EXPIRE,
+        so that a follower ends the key at the same moment however late the
+        command reaches it."""
+        if len(tokens) != 3:
+            return "-ERR wrong number of arguments for 'EXPIREAT' command"
+        try:
+            when = float(tokens[2])
+        except ValueError:
+            return "-ERR value is not a valid float"
+        return self.store.set_expire_at(tokens[1], when)
 
     def _handle_keys(self, tokens: list[str]):
         if len(tokens) != 1:
@@ -1648,6 +1662,11 @@ class CommandHandler:
         is sent as it is, after the command that caused it."""
         if tokens and tokens[0].upper() in self.GROUP_COMMANDS:
             return [r if r[0] == "DEL" else ["XGAPPLY", *r] for r in records]
+        if tokens and tokens[0].upper() == "EXPIRE":
+            # The resolved time, never the delay, which would start again here.
+            if response != 1:
+                return []
+            return [["EXPIREAT", tokens[1], repr(self.store.expiry_of(tokens[1]))]]
         if tokens and tokens[0].upper() == "SPOP":
             return records  # an SREM of the members picked here, if any
         if tokens and tokens[0].upper() in ("BLPOP", "BRPOP"):
