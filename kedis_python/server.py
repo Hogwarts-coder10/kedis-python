@@ -1,6 +1,7 @@
 import asyncio
 import contextlib
 import json
+import logging
 import signal
 import sys
 import threading
@@ -17,6 +18,7 @@ from .textcodec import to_bytes
 from .ui import UI
 
 console = Console()
+logger = logging.getLogger(__name__)
 
 # ---------------------------------------------------------
 # The Shared Global Database Core
@@ -337,9 +339,8 @@ def enqueue_broadcast(forwards: list, label: str):
     Returns what drain_broadcast needs, or None when there is nothing to send."""
     if not forwards:
         return None
-    console.print(
-        f"[cyan]📡 [BROADCAST] Firing {label} down the slipstream to {len(connected_replicas)} followers...[/cyan]"
-    )
+    # Per write, so never printed: formatting a console line halved throughput.
+    logger.debug("broadcasting %s to %d followers", label, len(connected_replicas))
     payload = b"".join(_encode_command(forwarded) for forwarded in forwards)
     for joiner in joining_followers:  # heard once the baseline is sent (see SYNC)
         joiner.add(payload)
@@ -777,9 +778,7 @@ async def init_replication_stream(host: str, port: int):
                     )
                     continue
                 notify_stream_waiters()
-                console.print(
-                    f"[magenta]🔄 [REPLICATION Live] Executed a transaction of {len(batch)} commands[/magenta]"
-                )
+                logger.debug("applied a transaction of %d commands", len(batch))
                 continue
 
             try:
@@ -793,9 +792,8 @@ async def init_replication_stream(host: str, port: int):
                 )
                 continue
             notify_stream_waiters()
-            console.print(
-                f"[magenta]🔄 [REPLICATION Live] Executed: {describe_command(tokens)}[/magenta]"
-            )
+            if logger.isEnabledFor(logging.DEBUG):
+                logger.debug("applied %s", describe_command(tokens))
 
     except ReplicationError as e:
         # The leader sent bad data or stalled. We cannot trust or resync the
