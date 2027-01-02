@@ -477,7 +477,7 @@ class KedisClient:
             return True
 
         if cmd == "INFO":
-            version = "0.5.0"
+            version = "0.5.1"
             codename = "Echo"
 
             if self.local_mode:

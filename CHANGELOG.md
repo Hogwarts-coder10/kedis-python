@@ -1,6 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.5.1 — 2027-01-02
+
+Fixes for expiry across restarts and replication, and much faster writes.
+
+Upgrading: upgrade followers before their leader, and restart or resync followers so they pick up expiries set earlier. Back up the AOF first. In a log written by an older version, a key recreated with the **same type** after expiring cannot be told apart from one written before the expiry, so it may come back with the old data and expiry.
 
 ### Removed
 - Unused scripts, including `kedis_python.benchmark_asyncio` and `kedis_python.simulator`, which shipped in the package.
@@ -10,8 +14,6 @@
 - `COMPACT` no longer makes an expired key permanent.
 - `EXPIRE` is now replicated, as an absolute time, and a follower refuses it from clients. Upgrade followers before their leader, and resync a follower that ran older versions to pick up expiries set before.
 - The server and followers no longer print a line for every write, which more than halved throughput.
-
-  Note: in a log written by an older version, a key recreated with the **same type** after expiring cannot be told apart from one written before the expiry. It may come back with the old data and expiry.
 - `python -m kedis_python.benchmark` hung without sending a complete command. It now uses KESP framing, checks each reply, reports latency and takes options.
 
 ## 0.5.0 — 2026-12-29
