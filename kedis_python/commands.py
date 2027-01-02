@@ -264,20 +264,27 @@ class CommandHandler:
         """`snapshot_chunks` as one bytes object."""
         return b"".join(self.snapshot_chunks())
 
-    def execute_batch(self, batch: list, client_socket=None):
+    def execute_batch(self, batch: list, client_socket=None, watched=None):
         """Runs several commands as one unit: the engine lock is taken once, so
         no other client's command can run between them, and the AOF records
         them back to back. Returns (results, forwards): one result per command,
         and the commands a master must send to replicas, in order (see
         replication_payloads). Commands are not skipped or reordered; one that
         fails gives an error result and the rest still run, like the one-at-a-
-        time path."""
+        time path.
+
+        `watched` maps each WATCHed key to the version it had then. It is
+        compared under the same lock hold that runs the block, so no write can
+        slip in between. If any key changed, nothing runs and results is None."""
         results: list = []
         forwards: list = []
         write_commands = self.WRITE_COMMANDS
         starts: list = []
         pushed = False
         with self._engine_lock:
+            for key, version in (watched or {}).items():
+                if self.store._versions.get(key, 0) != version:
+                    return None, []
             for tokens in batch:
                 if not tokens:
                     results.append("-ERR empty command or syntax error")

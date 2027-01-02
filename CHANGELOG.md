@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+- `EXEC` checked watched keys before taking the engine lock, so another client's write could land in between and be overwritten. The check and the block now run as one step.
+
 ## 0.5.1 — 2027-01-02
 
 Fixes for expiry across restarts and replication, and much faster writes.

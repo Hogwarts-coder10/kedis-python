@@ -934,17 +934,9 @@ class AsyncKedisSession:
             await self.send(b"-ERR EXEC without MULTI\n")
             return
 
-        #  OPTIMISTIC LOCK CHECK
-        # Verify no watched keys have been modified by another client
-        transaction_aborted = False
-        for key, expected_version in self.watched_keys.items():
-            current_version = getattr(global_store, "_versions", {}).get(key, 0)
-            if current_version != expected_version:
-                transaction_aborted = True
-                break
-
         # Drop out of transaction mode and clear locks
         self.in_transaction = False
+        watched = dict(self.watched_keys)
         self.watched_keys.clear()
 
         # The queue overflowed: some commands were never kept, so running the rest
@@ -968,29 +960,25 @@ class AsyncKedisSession:
             )
             return
 
-        # If race condition detected, abort safely
-        if transaction_aborted:
-            self._reset_queue()
-            # kedis protocol returns a Null Array for aborted transactions
-            await self.send(b"N\n")
-            return
-
-        # Handle empty queues
-        if not self.tx_queue:
-            await self.send(b"A0\n")
-            return
-
         # Execute the payload as one unit: the engine lock is held across the whole
         # block, so nothing else runs in between and followers see the same order.
         # The block is held in the followers' buffers before any SYNC can snapshot.
         async with replication_barrier.write():
             (results, forwards), queued = await apply_in_order(
-                lambda: global_handler.execute_batch(self.tx_queue, self.writer),
+                lambda: global_handler.execute_batch(
+                    self.tx_queue, self.writer, watched
+                ),
                 lambda out: transaction_frames(out[1]),
                 "EXEC",
             )
 
         self._reset_queue()
+
+        # A watched key changed: nothing ran, and the reply is a null array.
+        if results is None:
+            await self.send(b"N\n")
+            return
+
         notify_stream_waiters()
 
         # Format and send the array of results back to the client

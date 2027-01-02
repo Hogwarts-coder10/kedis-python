@@ -316,8 +316,8 @@ def test_a_block_applied_before_the_snapshot_is_not_sent_again(srv, monkeypatch)
         applied, release = threading.Event(), threading.Event()
         real = srv.global_handler.execute_batch
 
-        def held(batch, sock=None):
-            out = real(batch, sock)
+        def held(batch, sock=None, watched=None):
+            out = real(batch, sock, watched)
             applied.set()  # applied; not yet on its way to followers
             release.wait(10)
             return out
